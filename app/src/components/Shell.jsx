@@ -9,12 +9,14 @@ export const APP_NAME = 'SPKRT 2027';
 export const NAV = {
   ppl: [
     { to: '/', icon: 'home', label: 'Beranda', end: true },
+    { to: '/updating', icon: 'nav', label: 'Updating' },
     { to: '/pendataan', icon: 'check', label: 'Pendataan' },
     { to: '/status', icon: 'clock', label: 'Status' },
     { to: '/akun', icon: 'user', label: 'Akun' },
   ],
   pml: [
     { to: '/', icon: 'home', label: 'Beranda', end: true },
+    { to: '/updating', icon: 'nav', label: 'Updating' },
     { to: '/pengawasan', icon: 'shield', label: 'Pengawasan' },
     { to: '/bl', icon: 'file', label: 'BL' },
     { to: '/hr', icon: 'inbox', label: 'HR' },

@@ -10,6 +10,7 @@ import Account from './pages/Account';
 import PplHome from './pages/ppl/Home';
 import Status from './pages/ppl/Status';
 import RutaList from './pages/field/RutaList';
+import Updating from './pages/field/Updating';
 import Capture from './pages/field/Capture';
 import SuratTugas from './pages/field/SuratTugas';
 import Kendaraan from './pages/field/Kendaraan';
@@ -40,6 +41,7 @@ const ROUTES = {
   ppl: (
     <>
       <Route path="/" element={<PplHome />} />
+      <Route path="/updating" element={<Updating />} />
       <Route path="/pendataan" element={<RutaList kind="kunjungan" />} />
       <Route path="/pendataan/:id" element={<Capture kind="kunjungan" />} />
       <Route path="/status" element={<Status />} />
@@ -50,6 +52,7 @@ const ROUTES = {
   pml: (
     <>
       <Route path="/" element={<PmlHome />} />
+      <Route path="/updating" element={<Updating />} />
       <Route path="/pengawasan" element={<RutaList kind="pengawasan" />} />
       <Route path="/pengawasan/:id" element={<Capture kind="pengawasan" />} />
       <Route path="/nks/:nks" element={<NksDetail />} />

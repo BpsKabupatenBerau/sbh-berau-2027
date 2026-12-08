@@ -12,6 +12,25 @@ export async function loadMyRuta() {
   return { nks: nks || [], ruta: (ruta || []).map((r) => ({ ...r, info: info[r.nks] })) };
 }
 
+/** The 30 "updating" ruta for one quarter, limited by RLS to the user's assigned NKS, with NKS info. */
+export async function loadUpdating(year, tw) {
+  const [{ data: nks, error: e1 }, { data: rows, error: e2 }] = await Promise.all([
+    supabase.from('nks').select('nks, kecamatan, desa, sls, sub, ppl_id, pml_id').order('nks'),
+    supabase.from('updating').select('id, nks, no_urut, nama_krt, alamat, latitude, longitude')
+      .eq('tahun', year).eq('triwulan', tw).eq('active', true).order('nks').order('no_urut'),
+  ]);
+  if (e1 || e2) throw e1 || e2;
+  const info = Object.fromEntries((nks || []).map((n) => [n.nks, n]));
+  return { rows: (rows || []).map((r) => ({ ...r, info: info[r.nks] })) };
+}
+
+/** Most recent quarter that has any updating rows visible to this user (for the default picker). */
+export async function latestUpdatingQuarter() {
+  const { data } = await supabase.from('updating').select('tahun, triwulan')
+    .eq('active', true).order('tahun', { ascending: false }).order('triwulan', { ascending: false }).limit(1);
+  return data?.[0] || null;
+}
+
 /** Map ruta_id -> upload for one kind in one period. */
 export async function loadPeriodUploads(kind, { year, month, part }, userId) {
   let q = supabase.from('uploads')

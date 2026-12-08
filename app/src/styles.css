@@ -125,6 +125,13 @@ label.btn { position: relative; }
 .row-go.on:hover { background: var(--brand-l); }
 .row-go[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
 .row-go-sm { width: 32px; height: 32px; border-radius: 9px; }
+.upd-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+           padding: 12px; border: 1px solid var(--brand-l); border-radius: 12px; background: var(--brand-ll); margin-bottom: 10px; }
+.upd-when { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.upd-lbl { font-weight: 700; color: var(--brand-d); display: inline-flex; align-items: center; gap: 6px; }
+.upd-when select, .upd-year { padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 8px; background: #fff; font: inherit; }
+.upd-year { width: 74px; }
+.btn.disabled { opacity: .6; pointer-events: none; }
 .row-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .row-tx b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-tx small { color: var(--muted); }

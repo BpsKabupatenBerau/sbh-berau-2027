@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
 import { readTable, pick, cell, padCode, hasAny } from '../../lib/excel';
+import { TRIWULAN } from '../../lib/period';
 import { Page, Card, Button, Icon, Loading, Empty, Modal, GoButton, useToast } from '../../components/ui';
 
 const A = {
@@ -18,6 +19,7 @@ const A = {
   alamat: ['alamat'],
   lat: ['latitude', 'lat', 'lintang'],
   lng: ['longitude', 'long', 'lng', 'bujur'],
+  code: ['codeidentity', 'kode', 'kodesampel', 'idbs', 'nobgs', 'nobangunan', 'segmen'],
 };
 const EMPTY_NKS = { nks: '', kode_kec: '', kecamatan: '', kode_desa: '', desa: '', sls: '', sub: '', pml_id: '', ppl_id: '' };
 
@@ -253,6 +255,10 @@ function RutaEditor({ nks, onClose }) {
   const [rows, setRows] = useState(null);
   const [add, setAdd] = useState({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' });
   const [dirty, setDirty] = useState({});
+  const yNow = new Date().getFullYear(), twNow = Math.ceil((new Date().getMonth() + 1) / 3);
+  const [uq, setUq] = useState({ tahun: yNow, tw: twNow });   // quarter for the updating (30) list
+  const [ucount, setUcount] = useState(null);
+  const [ubusy, setUbusy] = useState(false);
 
   async function load() {
     const { data, error } = await supabase.from('ruta').select('*').eq('nks', nks.nks).order('no_urut');
@@ -260,6 +266,38 @@ function RutaEditor({ nks, onClose }) {
     setRows(data || []); setDirty({});
   }
   useEffect(() => { load(); }, []); // eslint-disable-line
+
+  async function loadUcount() {
+    const { count } = await supabase.from('updating').select('id', { count: 'exact', head: true })
+      .eq('tahun', uq.tahun).eq('triwulan', uq.tw).eq('nks', nks.nks);
+    setUcount(count ?? 0);
+  }
+  useEffect(() => { loadUcount(); }, [uq.tahun, uq.tw]); // eslint-disable-line
+
+  async function onImportUpdating(e) {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    setUbusy(true);
+    try {
+      const { rows: raw } = await readTable(f);
+      const parsed = raw.map((r) => {
+        let no = cell(pick(r, A.no_urut));
+        if (!no) { const c = cell(pick(r, A.code)); if (c.includes('-')) { const m = c.split('-').pop().trim().match(/^\d+/); if (m) no = m[0]; } }
+        return { no_urut: padCode(no, 3), nama_krt: cell(pick(r, A.nama_krt)),
+                 alamat: cell(pick(r, A.alamat)) || null, latitude: numOrNull(pick(r, A.lat)), longitude: numOrNull(pick(r, A.lng)) };
+      }).filter((r) => /^\d{3}$/.test(r.no_urut));
+      if (!parsed.length) { setUbusy(false); return toast('Tidak ada baris bernomor — cek kolom codeIdentity atau No Urut', 'err'); }
+      const uniq = Object.values(Object.fromEntries(parsed.map((r) => [r.no_urut, r])));   // last wins on dup
+      const payload = uniq.map((r) => ({ tahun: uq.tahun, triwulan: uq.tw, nks: nks.nks, active: true, ...r }));
+      for (let i = 0; i < payload.length; i += 500) {
+        const { error } = await supabase.from('updating').upsert(payload.slice(i, i + 500), { onConflict: 'tahun,triwulan,nks,no_urut' });
+        if (error) { setUbusy(false); return toast(errMsg(error), 'err'); }
+      }
+      toast(`${payload.length} ruta updating disimpan (TW ${TRIWULAN[uq.tw - 1]} ${uq.tahun})`, 'ok');
+      loadUcount();
+    } catch (err) { toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
+    setUbusy(false);
+  }
 
   const change = (id, k, v) => { setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r))); setDirty((d) => ({ ...d, [id]: true })); };
   async function save(r) {
@@ -285,6 +323,25 @@ function RutaEditor({ nks, onClose }) {
 
   return (
     <Modal open wide title={`Ruta · NKS ${nks.nks} ${nks.desa || ''}`} onClose={onClose} footer={<Button onClick={onClose}>Selesai</Button>}>
+      <div className="upd-bar">
+        <div className="upd-when">
+          <span className="upd-lbl"><Icon name="nav" size={16} /> Updating (30)</span>
+          <select value={uq.tw} onChange={(e) => setUq((x) => ({ ...x, tw: Number(e.target.value) }))}>
+            {[1, 2, 3, 4].map((t) => <option key={t} value={t}>Triwulan {TRIWULAN[t - 1]}</option>)}
+          </select>
+          <input className="upd-year" inputMode="numeric" maxLength={4} value={uq.tahun}
+                 onChange={(e) => setUq((x) => ({ ...x, tahun: Number(e.target.value) || x.tahun }))} />
+          <span className="muted">{ucount == null ? '…' : `${ucount} titik terimpor`}</span>
+        </div>
+        <label className={`btn btn-ghost ${ubusy ? 'disabled' : ''}`}>
+          <Icon name="upload" size={18} /><span>{ubusy ? 'Mengimpor…' : 'Impor 30 (updating)'}</span>
+          <input type="file" accept=".xlsx,.csv" hidden disabled={ubusy} onChange={onImportUpdating} />
+        </label>
+      </div>
+      <p className="hint" style={{ marginTop: 0 }}>
+        Berkas Wilkerstat per SLS (kolom <b>codeIdentity · Nama Keluarga · Alamat · longitude · latitude</b>), seperti file Bedungun.
+        Dipakai PPL/PML di menu <b>Updating</b> untuk melihat & arahkan ke lokasi. Impor ulang akan memperbarui titik yang sama.
+      </p>
       <form className="addbar" onSubmit={(e) => { e.preventDefault(); create(); }}>
         <input placeholder="No urut (002)" inputMode="numeric" maxLength={3} value={add.no_urut} onChange={(e) => setAdd((a) => ({ ...a, no_urut: e.target.value }))} />
         <input placeholder="Nama KRT" value={add.nama_krt} onChange={(e) => setAdd((a) => ({ ...a, nama_krt: e.target.value }))} />
