@@ -117,6 +117,14 @@ label.btn { position: relative; }
        padding: 13px 14px; cursor: pointer; min-height: 62px; }
 .row:last-child { border-bottom: none; }
 .row:not(.static):hover { background: var(--brand-ll); }
+.row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
+            background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.row-go { flex: none; width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center;
+          border: 1px solid var(--line-2); background: transparent; color: var(--muted); }
+.row-go.on { color: var(--brand-d); background: var(--brand-ll); border-color: var(--brand-l); }
+.row-go.on:hover { background: var(--brand-l); }
+.row-go[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
+.row-go-sm { width: 32px; height: 32px; border-radius: 9px; }
 .row-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .row-tx b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-tx small { color: var(--muted); }

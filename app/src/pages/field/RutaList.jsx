@@ -4,7 +4,7 @@ import { useAuth } from '../../lib/auth';
 import { errMsg } from '../../lib/supabase';
 import { currentPeriod, monthStartPeriod, shiftPeriod, cmpPeriod, periodTitle, periodRangeLabel, periodFromParams, periodQuery, isMonthly } from '../../lib/period';
 import { onQueueChange } from '../../lib/uploads';
-import { Page, Card, Chip, Loading, Empty, PeriodPicker, Icon, useToast } from '../../components/ui';
+import { Page, Card, Chip, Loading, Empty, PeriodPicker, Icon, GoButton, useToast } from '../../components/ui';
 import { loadMyRuta, loadPeriodUploads, loadQueuedKeys, loadMonthApproval, statusOf } from '../ppl/data';
 
 const CFG = {
@@ -89,12 +89,15 @@ export default function RutaList({ kind }) {
             {g.list.map((r, i) => {
               const st = statusOf(r, d.ups, d.q);
               return (
-                <button key={r.id} className="row" onClick={() => nav(`${cfg.base}/${r.id}?${periodQuery(per)}`)}>
-                  <span className={`num num-${st}`}>{st === 'approved' ? '✓' : String(i + 1).padStart(2, '0')}</span>
-                  <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. sampel {r.no_urut}</small></span>
-                  <Chip status={st} />
-                  <Icon name="right" className="row-arw" />
-                </button>
+                <div key={r.id} className="row">
+                  <button className="row-main" onClick={() => nav(`${cfg.base}/${r.id}?${periodQuery(per)}`)}>
+                    <span className={`num num-${st}`}>{st === 'approved' ? '✓' : String(i + 1).padStart(2, '0')}</span>
+                    <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. sampel {r.no_urut}</small></span>
+                    <Chip status={st} />
+                    <Icon name="right" className="row-arw" />
+                  </button>
+                  <GoButton lat={r.latitude} lng={r.longitude} />
+                </div>
               );
             })}
           </Card>

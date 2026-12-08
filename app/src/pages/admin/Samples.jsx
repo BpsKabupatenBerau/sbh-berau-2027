@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
 import { readTable, pick, cell, padCode, hasAny } from '../../lib/excel';
-import { Page, Card, Button, Icon, Loading, Empty, Modal, useToast } from '../../components/ui';
+import { Page, Card, Button, Icon, Loading, Empty, Modal, GoButton, useToast } from '../../components/ui';
 
 const A = {
   nks: ['nks', 'nksi'],
@@ -14,10 +14,21 @@ const A = {
   pml_user: ['usernamepml'], pml_name: ['namapml', 'pml'],
   ppl_user: ['usernameppl'], ppl_name: ['namappl', 'ppl'],
   no_urut: ['nourut', 'nourutsampel', 'nus', 'noruta', 'nomorurut', 'nosampel', 'nourutruta'],
-  nama_krt: ['namakrt', 'krt', 'namakepalarumahtangga', 'nama'],
+  nama_krt: ['namakrt', 'krt', 'namakepalarumahtangga', 'nama', 'namakeluarga', 'kepalakeluarga'],
   alamat: ['alamat'],
+  lat: ['latitude', 'lat', 'lintang'],
+  lng: ['longitude', 'long', 'lng', 'bujur'],
 };
 const EMPTY_NKS = { nks: '', kode_kec: '', kecamatan: '', kode_desa: '', desa: '', sls: '', sub: '', pml_id: '', ppl_id: '' };
+
+/** Parse a decimal coordinate; accepts comma decimals; empty/garbage -> null. */
+const numOrNull = (v) => {
+  if (v === null || v === undefined || String(v).trim() === '') return null;
+  let s = String(v).trim().replace(/\s/g, '');
+  if (s.includes(',') && !s.includes('.')) s = s.replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
 
 export default function Samples() {
   const toast = useToast();
@@ -102,12 +113,16 @@ export default function Samples() {
         if (!hasAny(headers, A.no_urut)) return toast('Kolom No Urut tidak ditemukan', 'err');
         const known = new Set((nks || []).map((n) => n.nks));
         parsed = rows.map((r) => {
+          const lat = numOrNull(pick(r, A.lat)), lng = numOrNull(pick(r, A.lng));
           const row = { nks: padCode(pick(r, A.nks), 5), no_urut: padCode(pick(r, A.no_urut), 3),
-                        nama_krt: cell(pick(r, A.nama_krt)), alamat: cell(pick(r, A.alamat)) || null, active: true };
+                        nama_krt: cell(pick(r, A.nama_krt)), alamat: cell(pick(r, A.alamat)) || null,
+                        latitude: lat, longitude: lng, active: true };
           let error = '';
           if (!known.has(row.nks)) error = `NKS ${row.nks} belum ada — impor NKS dulu`;
           else if (!/^\d{3}$/.test(row.no_urut)) error = 'No urut harus 3 digit';
-          return { row, error, warn: row.nama_krt ? '' : 'Nama KRT kosong', show: [row.nks, row.no_urut, row.nama_krt, row.alamat || ''] };
+          const geo = lat != null && lng != null;
+          return { row, error, warn: row.nama_krt ? '' : 'Nama KRT kosong',
+                   show: [row.nks, row.no_urut, row.nama_krt, row.alamat || '', geo ? '📍' : '—'] };
         });
       }
       // duplicates inside the file
@@ -215,7 +230,7 @@ export default function Samples() {
             </p>
             <div className="table-wrap tall">
               <table className="table compact">
-                <thead><tr>{(imp.type === 'nks' ? ['NKS', 'Desa', 'SLS', 'Sub', 'PML', 'PPL'] : ['NKS', 'No Urut', 'Nama KRT', 'Alamat']).map((h) => <th key={h}>{h}</th>)}<th>Cek</th></tr></thead>
+                <thead><tr>{(imp.type === 'nks' ? ['NKS', 'Desa', 'SLS', 'Sub', 'PML', 'PPL'] : ['NKS', 'No Urut', 'Nama KRT', 'Alamat', 'Titik']).map((h) => <th key={h}>{h}</th>)}<th>Cek</th></tr></thead>
                 <tbody>
                   {imp.rows.map((r, i) => (
                     <tr key={i} className={r.error ? 'bad' : r.warn ? 'warn' : ''}>
@@ -236,7 +251,7 @@ export default function Samples() {
 function RutaEditor({ nks, onClose }) {
   const toast = useToast();
   const [rows, setRows] = useState(null);
-  const [add, setAdd] = useState({ no_urut: '', nama_krt: '', alamat: '' });
+  const [add, setAdd] = useState({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' });
   const [dirty, setDirty] = useState({});
 
   async function load() {
@@ -248,7 +263,10 @@ function RutaEditor({ nks, onClose }) {
 
   const change = (id, k, v) => { setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r))); setDirty((d) => ({ ...d, [id]: true })); };
   async function save(r) {
-    const { error } = await supabase.from('ruta').update({ nama_krt: r.nama_krt, alamat: r.alamat || null, active: r.active }).eq('id', r.id);
+    const { error } = await supabase.from('ruta').update({
+      nama_krt: r.nama_krt, alamat: r.alamat || null, active: r.active,
+      latitude: numOrNull(r.latitude), longitude: numOrNull(r.longitude),
+    }).eq('id', r.id);
     if (error) return toast(errMsg(error), 'err');
     setDirty((d) => ({ ...d, [r.id]: false })); toast('Disimpan', 'ok');
   }
@@ -260,9 +278,9 @@ function RutaEditor({ nks, onClose }) {
   async function create() {
     const no = padCode(add.no_urut, 3);
     if (!/^\d{3}$/.test(no)) return toast('No urut 3 digit', 'err');
-    const { error } = await supabase.from('ruta').insert({ nks: nks.nks, no_urut: no, nama_krt: add.nama_krt.trim(), alamat: add.alamat.trim() || null });
+    const { error } = await supabase.from('ruta').insert({ nks: nks.nks, no_urut: no, nama_krt: add.nama_krt.trim(), alamat: add.alamat.trim() || null, latitude: numOrNull(add.lat), longitude: numOrNull(add.lng) });
     if (error) return toast(/duplicate/i.test(error.message) ? 'No urut sudah ada' : errMsg(error), 'err');
-    setAdd({ no_urut: '', nama_krt: '', alamat: '' }); load();
+    setAdd({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' }); load();
   }
 
   return (
@@ -271,18 +289,27 @@ function RutaEditor({ nks, onClose }) {
         <input placeholder="No urut (002)" inputMode="numeric" maxLength={3} value={add.no_urut} onChange={(e) => setAdd((a) => ({ ...a, no_urut: e.target.value }))} />
         <input placeholder="Nama KRT" value={add.nama_krt} onChange={(e) => setAdd((a) => ({ ...a, nama_krt: e.target.value }))} />
         <input placeholder="Alamat (opsional)" value={add.alamat} onChange={(e) => setAdd((a) => ({ ...a, alamat: e.target.value }))} />
+        <input placeholder="Lat (opsional)" inputMode="decimal" value={add.lat} onChange={(e) => setAdd((a) => ({ ...a, lat: e.target.value }))} />
+        <input placeholder="Long (opsional)" inputMode="decimal" value={add.lng} onChange={(e) => setAdd((a) => ({ ...a, lng: e.target.value }))} />
         <Button icon="plus">Tambah ruta</Button>
       </form>
       {!rows ? <Loading /> : (
         <div className="table-wrap tall">
           <table className="table compact">
-            <thead><tr><th>No</th><th>Nama KRT</th><th>Alamat</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>No</th><th>Nama KRT</th><th>Alamat</th><th>Koordinat</th><th>Status</th><th /></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className={r.active ? '' : 'dim'}>
                   <td className="mono">{r.no_urut}</td>
                   <td><input className="cellin" value={r.nama_krt} onChange={(e) => change(r.id, 'nama_krt', e.target.value)} /></td>
                   <td><input className="cellin" value={r.alamat || ''} onChange={(e) => change(r.id, 'alamat', e.target.value)} /></td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <input className="cellin sm" placeholder="lat" inputMode="decimal" value={r.latitude ?? ''} onChange={(e) => change(r.id, 'latitude', e.target.value)} />
+                      <input className="cellin sm" placeholder="long" inputMode="decimal" value={r.longitude ?? ''} onChange={(e) => change(r.id, 'longitude', e.target.value)} />
+                      <GoButton lat={r.latitude} lng={r.longitude} small />
+                    </div>
+                  </td>
                   <td>{r.active ? <span className="t-ok">Aktif</span> : <span className="muted">Nonaktif</span>}</td>
                   <td className="row-actions">
                     {dirty[r.id] && <Button variant="ok" onClick={() => save(r)}>Simpan</Button>}

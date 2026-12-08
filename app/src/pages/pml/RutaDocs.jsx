@@ -3,7 +3,7 @@ import { supabase, errMsg } from '../../lib/supabase';
 import { useAuth } from '../../lib/auth';
 import { ymNow, monthLabel, triwulanOf, TRIWULAN, fmtDateTime } from '../../lib/period';
 import { submitUpload, onQueueChange } from '../../lib/uploads';
-import { Page, Card, Chip, Button, Icon, Loading, Empty, Modal, useToast } from '../../components/ui';
+import { Page, Card, Chip, Button, Icon, GoButton, Loading, Empty, Modal, useToast } from '../../components/ui';
 import DocScanner from '../../components/DocScanner';
 import { loadMyRuta } from '../ppl/data';
 
@@ -100,12 +100,15 @@ export default function RutaDocs({ kind }) {
             {g.list.map((r, i) => {
               const u = ups[r.id];
               return (
-                <button key={r.id} className="row" onClick={() => setSel(r)}>
-                  <span className={`num num-${u?.status || 'none'}`}>{(u?.status === 'approved' || u?.status === 'di_kantor') ? '✓' : String(i + 1).padStart(2, '0')}</span>
-                  <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. sampel {r.no_urut}</small></span>
-                  <Chip status={u?.status || 'none'} />
-                  <Icon name="right" className="row-arw" />
-                </button>
+                <div key={r.id} className="row">
+                  <button className="row-main" onClick={() => setSel(r)}>
+                    <span className={`num num-${u?.status || 'none'}`}>{(u?.status === 'approved' || u?.status === 'di_kantor') ? '✓' : String(i + 1).padStart(2, '0')}</span>
+                    <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. sampel {r.no_urut}</small></span>
+                    <Chip status={u?.status || 'none'} />
+                    <Icon name="right" className="row-arw" />
+                  </button>
+                  <GoButton lat={r.latitude} lng={r.longitude} />
+                </div>
               );
             })}
           </Card>

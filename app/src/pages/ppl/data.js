@@ -5,7 +5,7 @@ import { queuedFor } from '../../lib/uploads';
 export async function loadMyRuta() {
   const [{ data: nks, error: e1 }, { data: ruta, error: e2 }] = await Promise.all([
     supabase.from('nks').select('nks, kecamatan, desa, sls, sub, ppl_id, pml_id').order('nks'),
-    supabase.from('ruta').select('id, nks, no_urut, nama_krt, alamat').eq('active', true).order('nks').order('no_urut'),
+    supabase.from('ruta').select('id, nks, no_urut, nama_krt, alamat, latitude, longitude').eq('active', true).order('nks').order('no_urut'),
   ]);
   if (e1 || e2) throw e1 || e2;
   const info = Object.fromEntries((nks || []).map((n) => [n.nks, n]));

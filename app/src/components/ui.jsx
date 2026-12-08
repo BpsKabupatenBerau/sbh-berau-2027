@@ -13,6 +13,7 @@ const P = {
   upload: 'M12 16V4m0 0l-4 4m4-4l4 4|M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
   grid: 'M3 3h7v7H3z|M14 3h7v7h-7z|M3 14h7v7H3z|M14 14h7v7h-7z',
   map: 'M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z|C12,9,2.5',
+  nav: 'M3 11l18-8-8 18-2-7z',
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z|M9 12l2 2 4-4',
   logout: 'M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4|M10 17l-5-5 5-5|M5 12h11',
   search: 'C11,11,7|M21 21l-4.5-4.5',
@@ -62,6 +63,30 @@ export const STATUS = {
 export function Chip({ status, children }) {
   const [label, tone] = STATUS[status] || [status, 'idle'];
   return <span className={`chip chip-${tone}`}>{children || label}</span>;
+}
+
+/* ---------------- directions (Google Maps route) ---------------- */
+export const hasGeo = (lat, lng) => {
+  const a = Number(lat), b = Number(lng);
+  return Number.isFinite(a) && Number.isFinite(b) && !(a === 0 && b === 0);
+};
+export const dirUrl = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+
+/** Round action that opens turn-by-turn directions; disabled (greyed) when no coordinate. */
+export function GoButton({ lat, lng, small = false }) {
+  const cls = small ? 'row-go row-go-sm' : 'row-go';
+  const size = small ? 15 : 18;
+  if (!hasGeo(lat, lng)) {
+    return (
+      <span className={cls} aria-disabled="true" title="Koordinat belum ada"
+            onClick={(e) => e.stopPropagation()}><Icon name="nav" size={size} /></span>
+    );
+  }
+  return (
+    <a className={`${cls} on`} href={dirUrl(lat, lng)} target="_blank" rel="noreferrer"
+       title="Buka rute di Google Maps" aria-label="Rute ke lokasi"
+       onClick={(e) => e.stopPropagation()}><Icon name="nav" size={size} /></a>
+  );
 }
 
 /* ---------------- basics ---------------- */
