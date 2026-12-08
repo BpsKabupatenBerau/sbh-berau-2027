@@ -42,6 +42,9 @@ export default function Samples() {
   const [rutaOf, setRutaOf] = useState(null);
   const [imp, setImp] = useState(null);   // {type, file, rows}
   const [busy, setBusy] = useState(false);
+  const yNow = new Date().getFullYear(), twNow = Math.ceil((new Date().getMonth() + 1) / 3);
+  const [uqp, setUqp] = useState({ tahun: yNow, tw: twNow });   // quarter for the page-level updating tools
+  const [replaceRuta, setReplaceRuta] = useState(false);       // "Ganti": deactivate non-listed ruta on import
 
   async function load() {
     const [{ data: n, error }, { data: r }, { data: p }] = await Promise.all([
@@ -81,6 +84,43 @@ export default function Samples() {
     setEdit(null); load();
   }
 
+  /* ---------- updating (tahap pemutakhiran) ---------- */
+  async function copyRutaToUpdating() {
+    if (!window.confirm(`Salin SEMUA ruta aktif ke daftar Updating untuk Triwulan ${TRIWULAN[uqp.tw - 1]} ${uqp.tahun}?`)) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc('copy_ruta_to_updating', { p_tahun: uqp.tahun, p_triwulan: uqp.tw });
+    setBusy(false);
+    if (error) return toast(errMsg(error), 'err');
+    toast(`${data ?? 0} ruta disalin ke Updating (TW ${TRIWULAN[uqp.tw - 1]} ${uqp.tahun})`, 'ok');
+  }
+
+  async function onImportUpdatingBulk(e) {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    setBusy(true);
+    try {
+      const { headers, rows } = await readTable(f);
+      if (!hasAny(headers, A.nks)) { setBusy(false); return toast('Kolom NKS tidak ditemukan', 'err'); }
+      const known = new Set((nks || []).map((n) => n.nks));
+      const parsed = rows.map((r) => {
+        let no = cell(pick(r, A.no_urut));
+        if (!no) { const c = cell(pick(r, A.code)); if (c.includes('-')) { const m = c.split('-').pop().trim().match(/^\d+/); if (m) no = m[0]; } }
+        return { nks: padCode(pick(r, A.nks), 5), no_urut: padCode(no, 3), nama_krt: cell(pick(r, A.nama_krt)),
+                 alamat: cell(pick(r, A.alamat)) || null, latitude: numOrNull(pick(r, A.lat)), longitude: numOrNull(pick(r, A.lng)) };
+      }).filter((r) => /^\d{5}$/.test(r.nks) && /^\d{3}$/.test(r.no_urut) && known.has(r.nks));
+      if (!parsed.length) { setBusy(false); return toast('Tidak ada baris valid (NKS harus sudah ada & No Urut 3 digit)', 'err'); }
+      const uniq = Object.values(Object.fromEntries(parsed.map((r) => [`${r.nks}-${r.no_urut}`, r])));   // last wins on dup
+      if (!window.confirm(`Impor ${uniq.length} ruta updating ke Triwulan ${TRIWULAN[uqp.tw - 1]} ${uqp.tahun}?`)) { setBusy(false); return; }
+      const payload = uniq.map((r) => ({ tahun: uqp.tahun, triwulan: uqp.tw, active: true, ...r }));
+      for (let i = 0; i < payload.length; i += 500) {
+        const { error } = await supabase.from('updating').upsert(payload.slice(i, i + 500), { onConflict: 'tahun,triwulan,nks,no_urut' });
+        if (error) { setBusy(false); return toast(errMsg(error), 'err'); }
+      }
+      toast(`${payload.length} ruta updating disimpan (TW ${TRIWULAN[uqp.tw - 1]} ${uqp.tahun})`, 'ok');
+    } catch (err) { toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
+    setBusy(false);
+  }
+
   /* ---------- import ---------- */
   function resolvePerson(row, userKeys, nameKeys, role) {
     const u = cell(pick(row, userKeys)).toLowerCase();
@@ -95,6 +135,7 @@ export default function Samples() {
   async function onImport(type, e) {
     const f = e.target.files?.[0]; e.target.value = '';
     if (!f) return;
+    setReplaceRuta(false);
     try {
       const { headers, rows } = await readTable(f);
       if (!hasAny(headers, A.nks)) return toast('Kolom NKS tidak ditemukan di baris pertama', 'err');
@@ -148,9 +189,19 @@ export default function Samples() {
         : await supabase.from('ruta').upsert(chunk, { onConflict: 'nks,no_urut' });
       if (error) { setBusy(false); return toast(errMsg(error), 'err'); }
     }
+    // "Ganti": in each NKS present in the file, deactivate active ruta NOT listed (keeps only the selected set).
+    if (imp.type === 'ruta' && replaceRuta) {
+      const byNks = {};
+      good.forEach((r) => (byNks[r.nks] ||= new Set()).add(r.no_urut));
+      for (const [nksv, set] of Object.entries(byNks)) {
+        const { error } = await supabase.from('ruta').update({ active: false })
+          .eq('nks', nksv).eq('active', true).not('no_urut', 'in', `(${[...set].join(',')})`);
+        if (error) { setBusy(false); return toast(errMsg(error), 'err'); }
+      }
+    }
     setBusy(false);
     toast(`${good.length} ${imp.type === 'nks' ? 'NKS' : 'ruta'} disimpan`, 'ok');
-    setImp(null); load();
+    setImp(null); setReplaceRuta(false); load();
   }
 
   return (
@@ -164,6 +215,21 @@ export default function Samples() {
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari NKS, desa, PML, PPL…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <a className="linkish" href="./templates/template-nks.xlsx" download><Icon name="download" size={16} /> Template NKS</a>
         <a className="linkish" href="./templates/template-ruta.xlsx" download><Icon name="download" size={16} /> Template Ruta</a>
+      </div>
+
+      <div className="upd-bar">
+        <div className="upd-when">
+          <span className="upd-lbl"><Icon name="nav" size={16} /> Updating</span>
+          <select style={{ maxWidth: 160 }} value={uqp.tw} onChange={(e) => setUqp((x) => ({ ...x, tw: Number(e.target.value) }))}>
+            {[1, 2, 3, 4].map((t) => <option key={t} value={t}>Triwulan {TRIWULAN[t - 1]}</option>)}
+          </select>
+          <input className="upd-year" style={{ width: 90, flex: '0 0 auto' }} inputMode="numeric" maxLength={4} value={uqp.tahun}
+                 onChange={(e) => setUqp((x) => ({ ...x, tahun: Number(e.target.value) || x.tahun }))} />
+          <button className="linkish" disabled={busy} onClick={copyRutaToUpdating}><Icon name="refresh" size={16} /> Salin dari Ruta</button>
+        </div>
+        <label className={`btn btn-ghost ${busy ? 'disabled' : ''}`}>
+          <Icon name="upload" size={18} /><span>Impor Updating</span>
+          <input type="file" accept=".xlsx,.csv" hidden disabled={busy} onChange={onImportUpdatingBulk} /></label>
       </div>
 
       {!nks ? <Loading /> : !nks.length ? (
@@ -230,6 +296,12 @@ export default function Samples() {
               {imp.rows.length} baris · <span className="t-err">{imp.rows.filter((r) => r.error).length} error (dilewati)</span> · <span className="t-warn">{imp.rows.filter((r) => !r.error && r.warn).length} peringatan</span>.
               {' '}Baris yang sudah ada akan <b>diperbarui</b>.
             </p>
+            {imp.type === 'ruta' && (
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '2px 0 12px' }}>
+                <input type="checkbox" checked={replaceRuta} onChange={(e) => setReplaceRuta(e.target.checked)} style={{ marginTop: 3 }} />
+                <span><b>Ganti</b> — nonaktifkan ruta lain di NKS yang sama yang tidak ada di berkas ini (mis. untuk menyisakan hanya 10 sampel terpilih). Foto lama tetap tersimpan.</span>
+              </label>
+            )}
             <div className="table-wrap tall">
               <table className="table compact">
                 <thead><tr>{(imp.type === 'nks' ? ['NKS', 'Desa', 'SLS', 'Sub', 'PML', 'PPL'] : ['NKS', 'No Urut', 'Nama KRT', 'Alamat', 'Titik']).map((h) => <th key={h}>{h}</th>)}<th>Cek</th></tr></thead>
