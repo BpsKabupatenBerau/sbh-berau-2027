@@ -6,7 +6,7 @@ import { signedUrls, KIND_LABEL } from '../../lib/uploads';
 import { Page, Card, Chip, Button, Icon, Loading, Empty, Modal, SignedImg, Lightbox, useToast } from '../../components/ui';
 
 const KINDS = ['kunjungan', 'pengawasan', 'bl', 'hr', 'surat_tugas', 'stnk', 'kendaraan'];
-const STATUSES = [['pending', 'Menunggu'], ['rejected', 'Ditolak'], ['approved', 'Disetujui'], ['di_kantor', 'Di kantor'], ['all', 'Semua']];
+const STATUSES = [['pending', 'Menunggu'], ['rejected', 'Ditolak'], ['approved', 'Disetujui'], ['all', 'Semua']];
 const TERMINAL = (s) => s === 'approved' || s === 'di_kantor';
 const REASONS = {
   kunjungan: ['Foto buram / gelap', 'Rumah/ruta tidak terlihat', 'Bukan di lokasi ruta', 'Foto bukan periode ini'],
@@ -147,7 +147,6 @@ export default function Review() {
             <span className="muted">{sel.size} dipilih</span>
             <Button variant="ok" icon="check" busy={busy} onClick={() => decide([...sel], 'approved')}>Setujui</Button>
             <Button variant="danger" icon="x" onClick={() => setReject({ ids: [...sel], note: '' })}>Tolak</Button>
-            <Button variant="ghost" icon="inbox" busy={busy} onClick={() => decide([...sel], 'di_kantor')}>Sudah di kantor</Button>
           </>}
         </div>
       )}
@@ -180,7 +179,6 @@ export default function Review() {
                 <div className="ract">
                   {!TERMINAL(u.status) && <Button variant="ok" icon="check" busy={busy} onClick={() => decide([u.id], 'approved')}>Setujui</Button>}
                   {u.status !== 'rejected' && u.status !== 'di_kantor' && <Button variant="danger-ghost" icon="x" onClick={() => setReject({ ids: [u.id], note: '' })}>Tolak</Button>}
-                  {u.status !== 'di_kantor' && <Button variant="ghost" icon="inbox" busy={busy} onClick={() => decide([u.id], 'di_kantor')}>Di kantor</Button>}
                   {u.status !== 'pending' && <Button variant="ghost" onClick={() => decide([u.id], 'pending')}>Batalkan</Button>}
                 </div>
               </Card>
@@ -193,10 +191,10 @@ export default function Review() {
       {zoom && <Lightbox path={zoom.file_path} onClose={() => setZoom(null)} caption={`${title(zoom)} · ${subline(zoom)}`} />}
 
       <Modal open={!!reject} title={`Tolak ${reject?.ids.length || ''} berkas`} onClose={() => setReject(null)}
-             footer={<>
-               <Button variant="ghost" onClick={() => setReject(null)}>Batal</Button>
-               <Button variant="danger" busy={busy} disabled={!reject?.note.trim()} onClick={() => decide(reject.ids, 'rejected', reject.note.trim())}>Tolak</Button>
-             </>}>
+        footer={<>
+          <Button variant="ghost" onClick={() => setReject(null)}>Batal</Button>
+          <Button variant="danger" busy={busy} disabled={!reject?.note.trim()} onClick={() => decide(reject.ids, 'rejected', reject.note.trim())}>Tolak</Button>
+        </>}>
         <p className="muted">Catatan ini dilihat petugas, lalu mereka mengunggah ulang.</p>
         <div className="reasons">{(REASONS[kind] || []).map((r) => <button key={r} type="button" onClick={() => setReject((x) => ({ ...x, note: r }))}>{r}</button>)}</div>
         <textarea rows={3} value={reject?.note || ''} onChange={(e) => setReject((x) => ({ ...x, note: e.target.value }))} placeholder="Tulis alasan penolakan…" autoFocus />

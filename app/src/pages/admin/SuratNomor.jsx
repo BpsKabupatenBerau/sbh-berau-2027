@@ -39,13 +39,24 @@ export default function SuratNomor() {
     const [{ data: ps, error }, { data: nos }, { data: ups }] = await Promise.all([
       supabase.from('profiles').select('id, username, full_name, role, active').in('role', ['ppl', 'pml']).order('role', { ascending: false }).order('full_name'),
       supabase.from('surat_tugas_nomor').select('*').eq('tahun', ym.year).eq('bulan', ym.month),
-      supabase.from('uploads').select('user_id, status').eq('kind', 'surat_tugas').eq('period_year', ym.year).eq('period_month', ym.month),
+      supabase.from('uploads').select('id, user_id, status').eq('kind', 'surat_tugas').eq('period_year', ym.year).eq('period_month', ym.month),
     ]);
     if (error) { toast(errMsg(error), 'err'); setRows([]); return; }
     const nm = Object.fromEntries((nos || []).map((n) => [n.user_id, n]));
-    const um = Object.fromEntries((ups || []).map((u) => [u.user_id, u.status]));
+    const um = Object.fromEntries((ups || []).map((u) => [u.user_id, u]));
     setPeople(ps || []);
-    setRows((ps || []).filter((p) => p.active || nm[p.id]).map((p) => ({ ...p, no: nm[p.id] || null, up: um[p.id] || null })));
+    setRows((ps || []).filter((p) => p.active || nm[p.id]).map((p) => ({ ...p, no: nm[p.id] || null, up: um[p.id]?.status || null, upId: um[p.id]?.id || null })));
+  }
+
+  // "Di Kantor" is marked on the nomor row itself, so it works whether or not the officer uploaded the file.
+  async function markKantor(r, on) {
+    if (!r.no) return;
+    const { error } = await supabase.from('surat_tugas_nomor')
+      .update({ di_kantor: on, di_kantor_at: on ? new Date().toISOString() : null })
+      .eq('user_id', r.id).eq('tahun', ym.year).eq('bulan', ym.month);
+    if (error) return toast(errMsg(error), 'err');
+    setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, no: { ...x.no, di_kantor: on } } : x)));
+    toast(on ? 'Surat tugas ditandai sudah di kantor' : 'Tanda di kantor dibatalkan', 'ok');
   }
   useEffect(() => { load(); }, [ym.year, ym.month]); // eslint-disable-line
 
@@ -84,8 +95,10 @@ export default function SuratNomor() {
     const next = { ...edit };
     targets.forEach((r, i) => {
       const n = String(start + i).padStart(width, '0');
-      next[r.id] = { nomor: gen.pattern.replaceAll('{n}', n).replaceAll('{mm}', String(ym.month).padStart(2, '0')).replaceAll('{yyyy}', String(ym.year)),
-                     tanggal: gen.tanggal || val(r, 'tanggal') };
+      next[r.id] = {
+        nomor: gen.pattern.replaceAll('{n}', n).replaceAll('{mm}', String(ym.month).padStart(2, '0')).replaceAll('{yyyy}', String(ym.year)),
+        tanggal: gen.tanggal || val(r, 'tanggal')
+      };
     });
     setEdit(next); setGen(null);
     toast(`${targets.length} nomor diisi — periksa lalu Simpan`, 'ok');
@@ -126,14 +139,14 @@ export default function SuratNomor() {
 
   return (
     <Page title="Nomor Surat Tugas" subtitle={`${monthLabel(ym.year, ym.month)} · ${filled} bernomor · ${uploaded} sudah unggah`} wide
-          actions={<>
-            <div className="weekpick" style={{ margin: 0 }}>
-              <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, -1))} aria-label="Bulan sebelumnya"><Icon name="left" /></button>
-              <div className="weekpick-mid"><b>{monthLabel(ym.year, ym.month)}</b></div>
-              <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, 1))} aria-label="Bulan berikutnya"><Icon name="right" /></button>
-            </div>
-            <label className="btn btn-ghost"><Icon name="upload" size={18} /><span>Impor Excel</span><input type="file" accept=".xlsx,.csv" hidden onChange={onImport} /></label>
-          </>}>
+      actions={<>
+        <div className="weekpick" style={{ margin: 0 }}>
+          <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, -1))} aria-label="Bulan sebelumnya"><Icon name="left" /></button>
+          <div className="weekpick-mid"><b>{monthLabel(ym.year, ym.month)}</b></div>
+          <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, 1))} aria-label="Bulan berikutnya"><Icon name="right" /></button>
+        </div>
+        <label className="btn btn-ghost"><Icon name="upload" size={18} /><span>Impor Excel</span><input type="file" accept=".xlsx,.csv" hidden onChange={onImport} /></label>
+      </>}>
       <div className="toolbar">
         <div className="seg">{[['all', 'Semua'], ['ppl', 'PPL'], ['pml', 'PML']].map(([k, l]) => <button key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{l}</button>)}</div>
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama atau nomor…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -145,7 +158,7 @@ export default function SuratNomor() {
         <Card className="table-card">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Nama</th><th>Peran</th><th style={{ width: '38%' }}>Nomor surat tugas</th><th>Tanggal</th><th>Unggahan</th></tr></thead>
+              <thead><tr><th>Nama</th><th>Peran</th><th style={{ width: '34%' }}>Nomor surat tugas</th><th>Tanggal</th><th>Unggahan</th><th>Di kantor</th></tr></thead>
               <tbody>
                 {list.map((r) => (
                   <tr key={r.id} className={edit[r.id] ? 'warn' : ''}>
@@ -154,6 +167,10 @@ export default function SuratNomor() {
                     <td><input className="cellin" value={val(r, 'nomor')} placeholder="belum ada" onChange={(e) => set(r, 'nomor', e.target.value)} /></td>
                     <td><input className="cellin" type="date" value={val(r, 'tanggal') || ''} onChange={(e) => set(r, 'tanggal', e.target.value)} /></td>
                     <td>{r.up ? <Chip status={r.up} /> : <span className="muted">—</span>}</td>
+                    <td>{!r.no ? <span className="muted">—</span>
+                      : r.no.di_kantor
+                        ? <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><Chip status="di_kantor" /> <button className="linkish" onClick={() => markKantor(r, false)}>Batalkan</button></span>
+                        : <button className="linkish" onClick={() => markKantor(r, true)}><Icon name="inbox" size={15} /> Tandai</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -172,7 +189,7 @@ export default function SuratNomor() {
       )}
 
       <Modal open={!!gen} title={`Isi nomor berurutan · ${monthLabel(ym.year, ym.month)}`} onClose={() => setGen(null)}
-             footer={<><Button variant="ghost" onClick={() => setGen(null)}>Batal</Button><Button onClick={runGen}>Isi {list.filter((r) => gen?.overwrite || !val(r, 'nomor')).length} baris</Button></>}>
+        footer={<><Button variant="ghost" onClick={() => setGen(null)}>Batal</Button><Button onClick={runGen}>Isi {list.filter((r) => gen?.overwrite || !val(r, 'nomor')).length} baris</Button></>}>
         {gen && (
           <div className="form">
             <label>Pola nomor <small className="muted">{'{n}'} = urutan, {'{mm}'} = bulan, {'{yyyy}'} = tahun</small>
@@ -188,8 +205,8 @@ export default function SuratNomor() {
       </Modal>
 
       <Modal open={!!imp} wide title={`Impor nomor — ${imp?.file || ''}`} onClose={() => !busy && setImp(null)}
-             footer={<><Button variant="ghost" onClick={() => setImp(null)}>Batal</Button>
-               <Button busy={busy} disabled={!imp?.rows.some((r) => !r.error)} onClick={runImport}>Simpan {imp?.rows.filter((r) => !r.error).length} nomor</Button></>}>
+        footer={<><Button variant="ghost" onClick={() => setImp(null)}>Batal</Button>
+          <Button busy={busy} disabled={!imp?.rows.some((r) => !r.error)} onClick={runImport}>Simpan {imp?.rows.filter((r) => !r.error).length} nomor</Button></>}>
         {imp && (
           <>
             <p className="muted">Kolom: <b>Username</b> (atau Nama), <b>Tahun</b>, <b>Bulan</b> (angka atau nama), <b>Nomor</b>, Tanggal (opsional). Nomor yang sudah ada akan diperbarui.</p>

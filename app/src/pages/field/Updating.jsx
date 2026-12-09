@@ -38,15 +38,15 @@ export default function Updating() {
   const step = (d) => { const t = per.year * 4 + (per.tw - 1) + d; setPer({ year: Math.floor(t / 4), tw: (t % 4) + 1 }); };
 
   return (
-    <Page title="Updating" subtitle={rows ? `${rows.length} ruta · ${withGeo} berkoordinat` : 'Pemutakhiran sebelum pencacahan'}>
+    <Page title="Pemutakhiran" subtitle={rows ? `${rows.length} ruta · ${withGeo} berkoordinat` : 'Pemutakhiran sebelum pencacahan'}>
       <div className="weekpick monthpick">
         <button className="icon-btn soft" onClick={() => step(-1)} aria-label="Triwulan sebelumnya"><Icon name="left" /></button>
-        <div className="weekpick-mid"><b>Triwulan {TRIWULAN[per.tw - 1]} {per.year}</b><span>Daftar updating — lihat & arahkan</span></div>
+        <div className="weekpick-mid"><b>Triwulan {TRIWULAN[per.tw - 1]} {per.year}</b><span>Daftar pemutakhiran — lihat & arahkan</span></div>
         <button className="icon-btn soft" onClick={() => step(1)} aria-label="Triwulan berikutnya"><Icon name="right" /></button>
       </div>
 
       {!rows ? <Loading /> : !rows.length ? (
-        <Empty icon="map" title="Belum ada daftar updating">Belum ada daftar updating untuk triwulan ini. Hubungi admin.</Empty>
+        <Empty icon="map" title="Belum ada daftar pemutakhiran">Belum ada daftar pemutakhiran untuk triwulan ini. Hubungi admin.</Empty>
       ) : groups.map(([nks, g]) => (
         <div key={nks}>
           <h2 className="sec">NKS {nks}{g.info?.desa ? ` · ${g.info.desa}` : ''}</h2>

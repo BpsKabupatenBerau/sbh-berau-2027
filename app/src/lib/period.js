@@ -1,30 +1,31 @@
 // Reporting periods (device local time = WITA in Berau).
-//  PPL pendataan : 3 periods per month  -> part 1 = 1–10, part 2 = 11–20, part 3 = 21–end
+//  PPL pendataan : 3 periods per month  -> part 1 = 1–15, part 2 = 16–25, part 3 = 26–(5th of next month)
 //  PML pengawasan: 1 period per month   -> part 0
+//  Part 3 crosses into the next month; it BELONGS to its start month. During days 1–5 the
+//  "current" period defaults to the previous month's part 3 (still being finished).
 // Change the rules here only.
 export const PERIOD_RULE = { kunjungan: 'dasarian', pengawasan: 'bulan', surat_tugas: 'bulan' };
 
-export const BULAN = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-export const BULAN_FULL = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-const HARI = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+export const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+export const BULAN_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
 export const lastDay = (y, m) => new Date(y, m, 0).getDate();
 export const isMonthly = (kind) => PERIOD_RULE[kind] === 'bulan';
 
 export function currentPeriod(kind = 'kunjungan', d = new Date()) {
-  const day = d.getDate();
-  return {
-    year: d.getFullYear(),
-    month: d.getMonth() + 1,
-    part: isMonthly(kind) ? 0 : day <= 10 ? 1 : day <= 20 ? 2 : 3,
-  };
+  const y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate();
+  if (isMonthly(kind)) return { year: y, month: m, part: 0 };
+  if (day <= 5) { const t = y * 12 + (m - 1) - 1; return { year: Math.floor(t / 12), month: (t % 12) + 1, part: 3 }; } // finishing prev month's P3
+  return { year: y, month: m, part: day <= 15 ? 1 : day <= 25 ? 2 : 3 };
 }
 
-/** [first day, last day] of a period as local Date objects. */
+/** [first day, last day] of a period as local Date objects. Part 3 ends on the 5th of next month. */
 export function periodRange({ year, month, part }) {
   if (!part) return [new Date(year, month - 1, 1), new Date(year, month - 1, lastDay(year, month))];
-  const start = part === 1 ? 1 : part === 2 ? 11 : 21;
-  const end = part === 1 ? 10 : part === 2 ? 20 : lastDay(year, month);
+  if (part === 3) return [new Date(year, month - 1, 26), new Date(year, month, 5)]; // month index `month` = next month
+  const start = part === 1 ? 1 : 16;
+  const end = part === 1 ? 15 : 25;
   return [new Date(year, month - 1, start), new Date(year, month - 1, end)];
 }
 
@@ -49,7 +50,8 @@ export function periodTitle(p) {
 }
 export function periodRangeLabel(p) {
   const [s, e] = periodRange(p);
-  return `${s.getDate()}–${e.getDate()} ${BULAN[p.month - 1]} ${p.year}`;
+  if (s.getMonth() === e.getMonth()) return `${s.getDate()}–${e.getDate()} ${BULAN[s.getMonth()]} ${s.getFullYear()}`;
+  return `${s.getDate()} ${BULAN[s.getMonth()]} – ${e.getDate()} ${BULAN[e.getMonth()]} ${e.getFullYear()}`;
 }
 export function periodDeadline(p) {
   const [, e] = periodRange(p);

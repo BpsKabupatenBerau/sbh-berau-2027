@@ -14,6 +14,8 @@ import Updating from './pages/field/Updating';
 import Capture from './pages/field/Capture';
 import SuratTugas from './pages/field/SuratTugas';
 import Kendaraan from './pages/field/Kendaraan';
+const Materi = lazy(() => import('./pages/Materi'));
+const Fase = lazy(() => import('./pages/admin/Fase'));
 
 // Loaded only when needed, so a public visitor never downloads the authed app.
 const NksDetail = lazy(() => import('./pages/NksDetail'));
@@ -47,6 +49,7 @@ const ROUTES = {
       <Route path="/status" element={<Status />} />
       <Route path="/surat-tugas" element={<SuratTugas />} />
       <Route path="/kendaraan" element={<Kendaraan />} />
+      <Route path="/materi" element={<Materi />} />
     </>
   ),
   pml: (
@@ -62,6 +65,7 @@ const ROUTES = {
       <Route path="/rekap-bl" element={<PmlRekapBL />} />
       <Route path="/surat-tugas" element={<SuratTugas />} />
       <Route path="/kendaraan" element={<Kendaraan />} />
+      <Route path="/materi" element={<Materi />} />
     </>
   ),
   admin: (
@@ -70,10 +74,12 @@ const ROUTES = {
       <Route path="/nks/:nks" element={<NksDetail />} />
       <Route path="/verifikasi" element={<Review />} />
       <Route path="/sampel" element={<Samples />} />
+      <Route path="/fase" element={<Fase />} />
       <Route path="/pengguna" element={<Users />} />
       <Route path="/surat-nomor" element={<SuratNomor />} />
       <Route path="/usulan-masuk" element={<UsulanMasuk />} />
       <Route path="/master" element={<Master />} />
+      <Route path="/materi" element={<Materi />} />
       <Route path="/rekap-bl" element={<AdminRekapBL />} />
       <Route path="/penerimaan" element={<Penerimaan />} />
       <Route path="/batching" element={<Batching />} />
@@ -87,6 +93,21 @@ const ROUTES = {
     <>
       <Route path="/" element={<Navigate to="/entri" replace />} />
       <Route path="/entri" element={<Entri />} />
+    </>
+  ),
+  korlap: (
+    <>
+      <Route path="/" element={<Dashboard />} />
+      <Route path="/nks/:nks" element={<NksDetail />} />
+      <Route path="/verifikasi" element={<Review />} />
+      <Route path="/sampel" element={<Samples />} />
+      <Route path="/fase" element={<Fase />} />
+      <Route path="/pengguna" element={<Users />} />
+      <Route path="/surat-nomor" element={<SuratNomor />} />
+      <Route path="/usulan-masuk" element={<UsulanMasuk />} />
+      <Route path="/master" element={<Master />} />
+      <Route path="/rekap-bl" element={<AdminRekapBL />} />
+      <Route path="/materi" element={<Materi />} />
     </>
   ),
 };

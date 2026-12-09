@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
 import { fmtDateTime } from '../../lib/period';
+import { useAuth } from '../../lib/auth';
 import { Page, Card, Button, Icon, Loading, Empty, useToast } from '../../components/ui';
 import '../public/Public.css';
 
 // PML proposes new kualitas: drill Kelompok→Subkelompok→Kelas→Komoditas, stage kualitas for several komoditas, submit all.
 export default function Usulan() {
   const toast = useToast();
+  const { uid } = useAuth();
   const [nksList, setNksList] = useState(null);
   const [kelompok, setKelompok] = useState([]);
   const [mine, setMine] = useState([]);
+  const [uq, setUq] = useState('');
   const [nks, setNks] = useState('');
 
   // cascade selections + option lists
@@ -27,6 +30,10 @@ export default function Usulan() {
   const [dup, setDup] = useState(null);
   const [cart, setCart] = useState([]);     // [{ komKode, komNama, text }]
   const [busy, setBusy] = useState(false);
+
+  const shown = useMemo(() => (mine || []).filter((u) => !uq ||
+    `${u.usulan} ${u.nama_komoditas || ''} ${u.kelompok || ''} ${u.nks} ${u.nama_pml || ''} ${u.kode_usulan || ''}`
+      .toLowerCase().includes(uq.toLowerCase())), [mine, uq]);
 
   async function loadMine() {
     const { data } = await supabase.from('usulan').select('*').order('created_at', { ascending: false }).limit(100);
@@ -89,8 +96,11 @@ export default function Usulan() {
       all.forEach((x) => { (groups[x.komKode] ||= { nama: x.komNama, items: [] }).items.push(x.text); });
       let added = 0, tw;
       for (const [kode, g] of Object.entries(groups)) {
-        const { data, error } = await supabase.rpc('submit_usulan', { payload: {
-          nks, jenis: 'kualitas_baru', items: g.items, kode_komoditas: kode, nama_komoditas: g.nama } });
+        const { data, error } = await supabase.rpc('submit_usulan', {
+          payload: {
+            nks, jenis: 'kualitas_baru', items: g.items, kode_komoditas: kode, nama_komoditas: g.nama
+          }
+        });
         if (error) throw error;
         added += data.added; tw = data.triwulan;
       }
@@ -144,8 +154,8 @@ export default function Usulan() {
               <label>Nama kualitas baru untuk <b>{kom.nama}</b></label>
               <div className="kom-row" style={{ marginTop: 6 }}>
                 <input value={name} maxLength={200} placeholder="mis. IR 64 SUPER" autoComplete="off"
-                       onChange={(e) => { setName(e.target.value); checkDup(e.target.value); }}
-                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addToCart(); } }} />
+                  onChange={(e) => { setName(e.target.value); checkDup(e.target.value); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addToCart(); } }} />
                 <button type="button" className="add-kom" style={{ width: 'auto', whiteSpace: 'nowrap' }} onClick={addToCart}>+ Tambah</button>
               </div>
               {dup && <div className="dupwarn">Sudah ada di master: <b>{dup.kode_kualitas}</b> — {dup.nama_kualitas}.</div>}
@@ -172,14 +182,20 @@ export default function Usulan() {
         </div>
       )}
 
-      <h2 className="sec">Usulan saya</h2>
-      {!mine.length ? <p className="hint">Belum ada usulan.</p> : (
+      <h2 className="sec">Semua usulan (semua PML)</h2>
+      <p className="hint" style={{ justifyContent: 'flex-start', marginTop: -4 }}>Cek dulu di sini agar tidak mengusulkan yang sama.</p>
+      {mine.length > 0 && (
+        <div className="search" style={{ margin: '0 0 10px' }}>
+          <Icon name="search" size={18} /><input placeholder="Cari usulan, komoditas, NKS, PML…" value={uq} onChange={(e) => setUq(e.target.value)} />
+        </div>
+      )}
+      {!shown.length ? <p className="hint">{mine.length ? 'Tidak ada yang cocok.' : 'Belum ada usulan.'}</p> : (
         <Card className="list">
-          {mine.map((u) => (
+          {shown.map((u) => (
             <div key={u.id} className="row static">
               <span className="row-tx">
-                <b>{u.usulan}</b>
-                <small>{u.jenis === 'kualitas_baru' ? `Kualitas · ${u.nama_komoditas}` : `Komoditas · ${u.kelompok}`} · NKS {u.nks} · {fmtDateTime(u.created_at)}</small>
+                <b>{u.usulan}{u.kode_usulan && <span className="chip chip-ok" style={{ marginLeft: 8 }}>Kode {u.kode_usulan}</span>}</b>
+                <small>{u.jenis === 'kualitas_baru' ? `Kualitas · ${u.nama_komoditas}` : `Komoditas · ${u.kelompok}`} · NKS {u.nks} · {u.nama_pml || 'PML'}{u.user_id === uid ? ' · Anda' : ''} · {fmtDateTime(u.created_at)}</small>
               </span>
             </div>
           ))}

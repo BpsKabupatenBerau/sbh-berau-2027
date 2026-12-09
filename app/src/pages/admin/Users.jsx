@@ -14,7 +14,7 @@ export const suggestUsername = (name) => {
   const w = String(name || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
   return (w.length > 1 ? `${w[0]}.${w[1]}` : w[0] || '').slice(0, 32);
 };
-const ROLE_ALIASES = { ppl: 'ppl', pendata: 'ppl', pml: 'pml', pemeriksa: 'pml', pengawas: 'pml', admin: 'admin', pengolahan: 'pengolahan', operator: 'pengolahan', entri: 'pengolahan' };
+const ROLE_ALIASES = { ppl: 'ppl', pendata: 'ppl', pml: 'pml', pemeriksa: 'pml', pengawas: 'pml', admin: 'admin', pengolahan: 'pengolahan', operator: 'pengolahan', entri: 'pengolahan', korlap: 'korlap', koordinator: 'korlap', korwil: 'korlap' };
 
 function uniq(base, taken) {
   let u = base || 'user', i = 2;
@@ -104,7 +104,7 @@ export default function Users() {
         const phone = cell(pick(r, ['nohp', 'hp', 'telepon', 'nomorhp']));
         let error = '';
         if (!full_name) error = 'Nama kosong';
-        else if (!role) error = `Peran "${roleRaw || '(kosong)'}" tidak dikenal (pakai PPL/PML/Pengolahan/Admin)`;
+        else if (!role) error = `Peran "${roleRaw || '(kosong)'}" tidak dikenal (pakai PPL/PML/Korlap/Pengolahan/Admin)`;
         else if (!/^[a-z0-9._-]{3,32}$/.test(username)) error = 'Username tidak valid';
         else if (password.length < 8) error = 'Kata sandi < 8 karakter';
         return { full_name, role, username, password, phone, error };
@@ -133,13 +133,13 @@ export default function Users() {
 
   return (
     <Page title="Pengguna" subtitle={`${rows?.length ?? '…'} akun · 1 akun = 1 peran`} wide
-          actions={<>
-            <label className="btn btn-ghost"><Icon name="upload" size={18} /><span>Impor Excel</span><input type="file" accept=".xlsx,.csv" hidden onChange={onImportFile} /></label>
-            <Button icon="plus" onClick={() => setForm({ full_name: '', username: '', role: 'ppl', phone: '', password: genPassword() })}>Tambah</Button>
-          </>}>
+      actions={<>
+        <label className="btn btn-ghost"><Icon name="upload" size={18} /><span>Impor Excel</span><input type="file" accept=".xlsx,.csv" hidden onChange={onImportFile} /></label>
+        <Button icon="plus" onClick={() => setForm({ full_name: '', username: '', role: 'ppl', phone: '', password: genPassword() })}>Tambah</Button>
+      </>}>
       <div className="toolbar">
         <div className="seg">
-          {[['all', 'Semua'], ['ppl', 'PPL'], ['pml', 'PML'], ['pengolahan', 'Pengolahan'], ['admin', 'Admin']].map(([k, l]) => (
+          {[['all', 'Semua'], ['ppl', 'PPL'], ['pml', 'PML'], ['korlap', 'Korlap'], ['pengolahan', 'Pengolahan'], ['admin', 'Admin']].map(([k, l]) => (
             <button key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{l} <small>{k === 'all' ? rows?.length ?? '' : counts[k] || 0}</small></button>
           ))}
         </div>
@@ -178,19 +178,20 @@ export default function Users() {
 
       {/* add / edit */}
       <Modal open={!!form} title={form?.id ? 'Ubah pengguna' : 'Tambah pengguna'} onClose={() => setForm(null)}
-             footer={<><Button variant="ghost" onClick={() => setForm(null)}>Batal</Button><Button busy={busy} onClick={save}>{form?.id ? 'Simpan' : 'Buat akun'}</Button></>}>
+        footer={<><Button variant="ghost" onClick={() => setForm(null)}>Batal</Button><Button busy={busy} onClick={save}>{form?.id ? 'Simpan' : 'Buat akun'}</Button></>}>
         {form && (
           <div className="form">
             <label>Nama lengkap<input value={form.full_name} autoFocus
               onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value, ...(f.id || f.touched ? {} : { username: suggestUsername(e.target.value) }) }))} /></label>
             <label>Username {form.id && <small className="muted">(tidak bisa diubah)</small>}
               <input value={form.username} disabled={!!form.id} autoCapitalize="none"
-                     onChange={(e) => setForm((f) => ({ ...f, touched: true, username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '') }))} /></label>
+                onChange={(e) => setForm((f) => ({ ...f, touched: true, username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '') }))} /></label>
             <label>Peran
               <select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))} disabled={form.id === uid}>
                 <option value="ppl">PPL — Petugas Pendata Lapangan</option>
                 <option value="pml">PML — Petugas Pemeriksa Lapangan</option>
                 <option value="pengolahan">Pengolahan — penerimaan, batching & entri dokumen</option>
+                <option value="korlap">Korlap — koordinator lapangan (admin tanpa keuangan & pengolahan)</option>
                 <option value="admin">Admin</option>
               </select></label>
             <label>No. HP <input value={form.phone} inputMode="tel" onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} /></label>
@@ -207,14 +208,14 @@ export default function Users() {
 
       {/* reset password: auto or manual */}
       <Modal open={!!pwReset} title="Atur ulang kata sandi" onClose={() => setPwReset(null)}
-             footer={<><Button variant="ghost" onClick={() => setPwReset(null)}>Batal</Button><Button busy={busy} onClick={doReset}>Simpan kata sandi</Button></>}>
+        footer={<><Button variant="ghost" onClick={() => setPwReset(null)}>Batal</Button><Button busy={busy} onClick={doReset}>Simpan kata sandi</Button></>}>
         {pwReset && (
           <div className="form">
             <div className="kv"><span>Akun</span><b>{pwReset.p.full_name || pwReset.p.username} <span className="mono muted">({pwReset.p.username})</span></b></div>
             <label>Kata sandi baru
               <div className="pw">
                 <input value={pwReset.password} autoFocus autoCapitalize="none"
-                       onChange={(e) => setPwReset((x) => ({ ...x, password: e.target.value }))} />
+                  onChange={(e) => setPwReset((x) => ({ ...x, password: e.target.value }))} />
                 <button type="button" onClick={() => setPwReset((x) => ({ ...x, password: genPassword() }))}>Acak</button>
               </div>
               <small className="muted">Ketik manual, atau tekan <b>Acak</b> untuk kata sandi otomatis. Minimal 8 karakter.</small>
@@ -225,7 +226,7 @@ export default function Users() {
 
       {/* credentials shown once */}
       <Modal open={!!cred} title="Akun siap dibagikan" onClose={() => setCred(null)}
-             footer={<><Button variant="ghost" icon="download" onClick={() => exportCreds(cred)}>Unduh CSV</Button><Button onClick={() => setCred(null)}>Selesai</Button></>}>
+        footer={<><Button variant="ghost" icon="download" onClick={() => exportCreds(cred)}>Unduh CSV</Button><Button onClick={() => setCred(null)}>Selesai</Button></>}>
         <p className="muted">Kata sandi hanya ditampilkan sekali ini. Kirim ke petugas lewat jalur pribadi.</p>
         {cred?.map((c) => (
           <Card key={c.username} className="pad cred">
@@ -242,10 +243,10 @@ export default function Users() {
 
       {/* bulk import */}
       <Modal open={!!imp} wide title={`Impor pengguna — ${imp?.file || ''}`} onClose={() => !busy && setImp(null)}
-             footer={imp?.results
-               ? <><Button variant="ghost" icon="download" onClick={() => exportCreds(imp.results.filter((r) => r.result?.ok))}>Unduh akun (CSV)</Button><Button onClick={() => setImp(null)}>Selesai</Button></>
-               : <><Button variant="ghost" onClick={() => setImp(null)}>Batal</Button>
-                   <Button busy={busy} disabled={!imp?.rows.some((r) => !r.error)} onClick={runImport}>Buat {imp?.rows.filter((r) => !r.error).length} akun</Button></>}>
+        footer={imp?.results
+          ? <><Button variant="ghost" icon="download" onClick={() => exportCreds(imp.results.filter((r) => r.result?.ok))}>Unduh akun (CSV)</Button><Button onClick={() => setImp(null)}>Selesai</Button></>
+          : <><Button variant="ghost" onClick={() => setImp(null)}>Batal</Button>
+            <Button busy={busy} disabled={!imp?.rows.some((r) => !r.error)} onClick={runImport}>Buat {imp?.rows.filter((r) => !r.error).length} akun</Button></>}>
         {imp && (
           <>
             <p className="muted">{imp.rows.length} baris · {imp.rows.filter((r) => r.error).length} bermasalah (dilewati). Username kosong dibuat dari nama; kata sandi kosong diacak.</p>

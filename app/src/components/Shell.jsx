@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { Icon, useToast, Spinner, Modal } from './ui';
 import { useAuth } from '../lib/auth';
+import { supabase } from '../lib/supabase';
 import { queuedFor, flushQueue, onQueueChange } from '../lib/uploads';
 
 export const APP_NAME = 'SPKRT 2027';
@@ -9,34 +10,51 @@ export const APP_NAME = 'SPKRT 2027';
 export const NAV = {
   ppl: [
     { to: '/', icon: 'home', label: 'Beranda', end: true },
-    { to: '/updating', icon: 'nav', label: 'Updating' },
-    { to: '/pendataan', icon: 'check', label: 'Pendataan' },
+    { to: '/updating', icon: 'nav', label: 'Pemutakhiran', phase: 'pemutakhiran' },
+    { to: '/pendataan', icon: 'check', label: 'Pendataan', phase: 'pendataan' },
     { to: '/status', icon: 'clock', label: 'Status' },
+    { to: '/materi', icon: 'file', label: 'Materi' },
     { to: '/akun', icon: 'user', label: 'Akun' },
   ],
   pml: [
     { to: '/', icon: 'home', label: 'Beranda', end: true },
-    { to: '/updating', icon: 'nav', label: 'Updating' },
-    { to: '/pengawasan', icon: 'shield', label: 'Pengawasan' },
-    { to: '/bl', icon: 'file', label: 'BL' },
-    { to: '/hr', icon: 'inbox', label: 'HR' },
+    { to: '/updating', icon: 'nav', label: 'Pemutakhiran', phase: 'pemutakhiran' },
+    { to: '/pengawasan', icon: 'shield', label: 'Pengawasan', phase: 'pendataan' },
+    { to: '/bl', icon: 'file', label: 'BL', phase: 'pendataan' },
+    { to: '/hr', icon: 'inbox', label: 'HR', phase: 'pendataan' },
     { to: '/usulan', icon: 'send', label: 'Usulan' },
     { to: '/rekap-bl', icon: 'layers', label: 'Rekap BL' },
+    { to: '/materi', icon: 'file', label: 'Materi' },
     { to: '/akun', icon: 'user', label: 'Akun' },
   ],
   pengolahan: [
     { to: '/entri', icon: 'list', label: 'Entri', end: true },
     { to: '/akun', icon: 'user', label: 'Akun' },
   ],
-  admin: [
+  korlap: [
     { to: '/', icon: 'grid', label: 'Dashboard', end: true, sec: 'Lapangan' },
     { to: '/verifikasi', icon: 'shield', label: 'Verifikasi' },
     { to: '/sampel', icon: 'map', label: 'Sampel' },
+    { to: '/fase', icon: 'clock', label: 'Fase Bulan' },
     { to: '/pengguna', icon: 'users', label: 'Pengguna' },
     { to: '/surat-nomor', icon: 'file', label: 'Nomor Surat' },
     { to: '/rekap-bl', icon: 'layers', label: 'Rekap BL' },
     { to: '/usulan-masuk', icon: 'send', label: 'Usulan' },
     { to: '/master', icon: 'db', label: 'Master Komoditas' },
+    { to: '/materi', icon: 'file', label: 'Materi & Alat Bantu' },
+    { to: '/akun', icon: 'user', label: 'Akun', sec: ' ' },
+  ],
+  admin: [
+    { to: '/', icon: 'grid', label: 'Dashboard', end: true, sec: 'Lapangan' },
+    { to: '/verifikasi', icon: 'shield', label: 'Verifikasi' },
+    { to: '/sampel', icon: 'map', label: 'Sampel' },
+    { to: '/fase', icon: 'clock', label: 'Fase Bulan' },
+    { to: '/pengguna', icon: 'users', label: 'Pengguna' },
+    { to: '/surat-nomor', icon: 'file', label: 'Nomor Surat' },
+    { to: '/rekap-bl', icon: 'layers', label: 'Rekap BL' },
+    { to: '/usulan-masuk', icon: 'send', label: 'Usulan' },
+    { to: '/master', icon: 'db', label: 'Master Komoditas' },
+    { to: '/materi', icon: 'file', label: 'Materi & Alat Bantu' },
     { to: '/penerimaan', icon: 'inbox', label: 'Penerimaan', sec: 'Pengolahan' },
     { to: '/batching', icon: 'layers', label: 'Batching' },
     { to: '/entri', icon: 'list', label: 'Entri' },
@@ -45,7 +63,7 @@ export const NAV = {
     { to: '/akun', icon: 'user', label: 'Akun', sec: ' ' },
   ],
 };
-const ROLE_LABEL = { ppl: 'PPL · Pendata', pml: 'PML · Pengawas', admin: 'Admin', pengolahan: 'Pengolahan' };
+const ROLE_LABEL = { ppl: 'PPL · Pendata', pml: 'PML · Pengawas', korlap: 'Korlap · Koordinator', admin: 'Admin', pengolahan: 'Pengolahan' };
 export const roleLabel = (r) => ROLE_LABEL[r] || r;
 const BOTTOM_MAX = 5;
 
@@ -98,7 +116,33 @@ export default function Shell({ children }) {
   const nav = useNavigate();
   const loc = useLocation();
   const [menu, setMenu] = useState(false);
-  const items = NAV[profile.role] || [];
+  // Monthly phase gate: PPL/PML only see the menus of phases active this month (default: pendataan on).
+  const [phase, setPhase] = useState({ pemutakhiran_on: false, pendataan_on: true });
+  useEffect(() => {
+    if (profile.role !== 'ppl' && profile.role !== 'pml') return;
+    (async () => {
+      const d = new Date();
+      const { data } = await supabase.from('app_phase').select('pemutakhiran_on, pendataan_on')
+        .eq('tahun', d.getFullYear()).eq('bulan', d.getMonth() + 1).maybeSingle();
+      if (data) setPhase(data);
+    })();
+  }, [profile.role]);
+  // Sample-change nudge: poll the global revision; if it moves while PPL/PML is logged in, offer a reload.
+  const [sampleChanged, setSampleChanged] = useState(false);
+  useEffect(() => {
+    if (profile.role !== 'ppl' && profile.role !== 'pml') return;
+    let base = null, alive = true;
+    const check = async () => {
+      const { data } = await supabase.from('sample_rev').select('rev').eq('id', 1).maybeSingle();
+      if (!alive || !data) return;
+      if (base === null) base = data.rev; else if (data.rev !== base) setSampleChanged(true);
+    };
+    check();
+    const t = setInterval(check, 60000);
+    return () => { alive = false; clearInterval(t); };
+  }, [profile.role]);
+
+  const items = (NAV[profile.role] || []).filter((it) => !it.phase || phase[`${it.phase}_on`]);
   const initials = (profile.full_name || profile.username).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
   const overflow = items.length > BOTTOM_MAX;
@@ -129,6 +173,11 @@ export default function Shell({ children }) {
 
       <main className="main">
         <QueueBanner />
+        {sampleChanged && (
+          <div className="alert alert-info click" onClick={() => window.location.reload()}>
+            <Icon name="refresh" /><span><b>Daftar sampel diperbarui.</b> Ketuk untuk muat ulang.</span>
+          </div>
+        )}
         {children}
       </main>
 

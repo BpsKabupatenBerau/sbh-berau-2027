@@ -66,34 +66,39 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
     await openEditor(rotateCanvas(edit.canvas));
     setBusy('');
   }
-  async function savePage() {
+  // then: 'list' -> back to page list to add more; 'finish' -> save then build the PDF.
+  async function savePage(then = 'list') {
     setBusy('Merapikan halaman…');
     await new Promise((r) => setTimeout(r, 30)); // let the spinner paint before the heavy loop
     try {
       const out = applyFilter(warpQuad(edit.canvas, edit.corners), mode);
       const blob = await canvasToBlob(out, mode === 'doc' ? 0.72 : 0.8);
-      setPages((p) => [...p, { blob, url: URL.createObjectURL(blob), w: out.width, h: out.height }]);
+      const page = { blob, url: URL.createObjectURL(blob), w: out.width, h: out.height };
       URL.revokeObjectURL(edit.url);
       setEdit(null);
+      const list = [...pages, page];
+      setPages(list);
+      if (then === 'finish') { await finishWith(list); return; }
     } catch (err) { toast(err.message || 'Gagal memproses halaman', 'err'); }
     setBusy('');
   }
   function move(i, d) {
-    setPages((p) => { const a = [...p]; const j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; return a; });
+    setPages((p) => { const a = [...p]; const j = i + d; if (j < 0 || j >= a.length) return a;[a[i], a[j]] = [a[j], a[i]]; return a; });
   }
   function del(i) { setPages((p) => { URL.revokeObjectURL(p[i].url); return p.filter((_, k) => k !== i); }); }
 
-  async function finish() {
+  async function finishWith(list) {
     setBusy('Membuat PDF…');
     try {
-      const pdf = await pagesToPdf(pages);
+      const pdf = await pagesToPdf(list);
       if (pdf.size > 5 * 1048576) { toast(`PDF terlalu besar (${fmtSize(pdf.size)}). Kurangi halaman.`, 'err'); setBusy(''); return; }
-      onDone(pdf, pages.length);
-      pages.forEach((p) => URL.revokeObjectURL(p.url));
+      onDone(pdf, list.length);
+      list.forEach((p) => URL.revokeObjectURL(p.url));
       setPages([]);
     } catch (err) { toast(err.message || 'Gagal membuat PDF', 'err'); }
     setBusy('');
   }
+  const finish = () => finishWith(pages);
 
   function close() {
     if (pages.length && !window.confirm('Buang halaman yang sudah di-scan?')) return;
@@ -113,7 +118,7 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
       {edit ? (
         <>
           <CornerEditor url={edit.url} w={edit.canvas.width} h={edit.canvas.height} corners={edit.corners}
-                        onChange={(c) => setEdit((e) => ({ ...e, corners: c }))} />
+            onChange={(c) => setEdit((e) => ({ ...e, corners: c }))} />
           <div className="scan-tools">
             <button onClick={rotate}><Icon name="refresh" size={18} /> Putar</button>
             <button onClick={() => setEdit((e) => ({ ...e, corners: defaultCorners(e.canvas.width, e.canvas.height, 0) }))}><Icon name="grid" size={18} /> Penuh</button>
@@ -122,9 +127,10 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
           </div>
           <div className="scan-foot">
             <button className="btn btn-ghost" onClick={() => camRef.current.click()}>Foto ulang</button>
-            <button className="btn btn-primary" onClick={savePage}>Simpan halaman</button>
+            <button className="btn btn-ghost grow" onClick={() => savePage('list')}><Icon name="plus" size={16} /> <span>Simpan &amp; tambah</span></button>
+            <button className="btn btn-primary grow" onClick={() => savePage('finish')}><Icon name="check" size={16} /> <span>Simpan &amp; selesai</span></button>
           </div>
-          <p className="scan-hint">Geser 4 titik biru ke sudut kertas.</p>
+          <p className="scan-hint">Geser 4 titik biru ke sudut kertas, lalu simpan.</p>
         </>
       ) : (
         <>
@@ -155,8 +161,8 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
           <div className="scan-foot">
             {pages.length < maxPages && (
               <>
-                <button className="btn btn-ghost" onClick={() => galRef.current.click()} title="Dari galeri (bisa pilih banyak)"><Icon name="upload" size={18} /></button>
-                <button className="btn btn-ghost grow" onClick={() => camRef.current.click()}><Icon name="camera" size={18} /> <span>{pages.length ? 'Tambah halaman' : 'Foto halaman 1'}</span></button>
+                <button className="btn btn-ghost grow" onClick={() => galRef.current.click()} title="Pilih dari galeri (bisa banyak sekaligus)"><Icon name="upload" size={18} /> <span>Galeri</span></button>
+                <button className="btn btn-ghost grow" onClick={() => camRef.current.click()}><Icon name="camera" size={18} /> <span>{pages.length ? 'Tambah halaman' : 'Foto halaman'}</span></button>
               </>
             )}
             <button className="btn btn-primary grow" disabled={!pages.length} onClick={finish}>Selesai ({pages.length})</button>
