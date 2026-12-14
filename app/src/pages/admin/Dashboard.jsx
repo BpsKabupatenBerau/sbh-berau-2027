@@ -58,6 +58,7 @@ export default function Dashboard() {
   const stepTw = (d) => { const t = twp.year * 4 + (twp.tw - 1) + d; setTwp({ year: Math.floor(t / 4), tw: (t % 4) + 1 }); };
   const pemPg = usePaged(pemRows || []);
   const pemDone = (pemRows || []).filter((r) => r.ppl_photos >= 2 && r.pml_photos >= 2).length;
+  const [tab, setTab] = useState('pendataan');
 
   return (
     <Page title="Dashboard" subtitle={`${periodTitle(per)} · ${periodRangeLabel(per)}`} wide
@@ -70,6 +71,12 @@ export default function Dashboard() {
         <Card className={`kpi click ${k.zero ? 'kpi-alert' : ''}`} onClick={() => setOnlyGap(true)}><span>NKS belum unggah sama sekali</span><b className={k.zero ? 't-err' : ''}>{k.zero}</b><em>dari {k.nks} NKS</em></Card>
       </div>
 
+      <div className="seg seg-tabs">
+        <button className={tab === 'pendataan' ? 'on' : ''} onClick={() => setTab('pendataan')}>Pendataan</button>
+        <button className={tab === 'pemutakhiran' ? 'on' : ''} onClick={() => setTab('pemutakhiran')}>Pemutakhiran</button>
+      </div>
+
+      {tab === 'pendataan' && (<>
       <div className="toolbar">
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari NKS, desa, PPL, PML…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <label className="toggle"><input type="checkbox" checked={onlyGap} onChange={(e) => setOnlyGap(e.target.checked)} /> Hanya yang belum lengkap</label>
@@ -101,8 +108,9 @@ export default function Dashboard() {
           <Pager {...pg} />
         </Card>
       )}
+      </>)}
 
-      <h2 className="sec">Pemutakhiran</h2>
+      {tab === 'pemutakhiran' && (<>
       <div className="toolbar">
         <div className="weekpick monthpick" style={{ margin: 0 }}>
           <button className="icon-btn soft" onClick={() => stepTw(-1)} aria-label="Triwulan sebelumnya"><Icon name="left" /></button>
@@ -134,6 +142,7 @@ export default function Dashboard() {
           <Pager {...pemPg} />
         </Card>
       )}
+      </>)}
     </Page>
   );
 }

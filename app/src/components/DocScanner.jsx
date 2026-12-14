@@ -14,6 +14,7 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
   const [edit, setEdit] = useState(null);        // { canvas, url, corners }
   const [mode, setMode] = useState('color');
   const [busy, setBusy] = useState('');
+  const [fail, setFail] = useState('');
   const camRef = useRef(); const galRef = useRef();
 
   useEffect(() => {
@@ -88,14 +89,18 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
   function del(i) { setPages((p) => { URL.revokeObjectURL(p[i].url); return p.filter((_, k) => k !== i); }); }
 
   async function finishWith(list) {
-    setBusy('Membuat PDF…');
+    setBusy('Membuat PDF…'); setFail('');
     try {
       const pdf = await pagesToPdf(list);
-      if (pdf.size > 5 * 1048576) { toast(`PDF terlalu besar (${fmtSize(pdf.size)}). Kurangi halaman.`, 'err'); setBusy(''); return; }
+      if (pdf.size > 8 * 1048576) { setFail(`PDF terlalu besar (${fmtSize(pdf.size)}). Kurangi halaman, atau pilih mode Hitam-putih.`); setBusy(''); return; }
       onDone(pdf, list.length);
       list.forEach((p) => URL.revokeObjectURL(p.url));
       setPages([]);
-    } catch (err) { toast(err.message || 'Gagal membuat PDF', 'err'); }
+    } catch (err) {
+      setFail(err?.message
+        ? `Gagal membuat PDF: ${err.message}`
+        : 'Gagal membuat PDF. Tutup lalu buka lagi aplikasi (mungkin ada pembaruan), lalu coba lagi.');
+    }
     setBusy('');
   }
   const finish = () => finishWith(pages);
@@ -136,6 +141,7 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
         <>
           <div className="scan-body">
             {hint && <div className="alert alert-info">{hint}</div>}
+            {fail && <div className="alert alert-err">{fail}</div>}
             {pages.length === 0 ? (
               <div className="scan-empty">
                 <Icon name="file" size={44} />

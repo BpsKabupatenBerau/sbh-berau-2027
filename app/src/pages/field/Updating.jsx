@@ -134,7 +134,7 @@ function PemSlot({ nks, uid, year, tw, slot, up, onDone, toast }) {
           {up.status === 'rejected' && up.review_note && <small className="t-err">“{up.review_note}”</small>}
         </div>
       )}
-      <input ref={ref} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+      <input ref={ref} type="file" accept="image/*" hidden onChange={onFile} />
     </div>
   );
 }
