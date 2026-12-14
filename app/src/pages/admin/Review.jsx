@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
 import { currentPeriod, shiftPeriod, periodTitle, periodRangeLabel, inPeriod, monthLabel, fmtDateTime, fmtDate, TRIWULAN } from '../../lib/period';
 import { mapsLink } from '../../lib/media';
-import { signedUrls, KIND_LABEL } from '../../lib/uploads';
+import { signedUrls, signedUrl, KIND_LABEL } from '../../lib/uploads';
 import { Page, Card, Chip, Button, Icon, Loading, Empty, Modal, SignedImg, Lightbox, Pager, usePaged, useToast } from '../../components/ui';
 
 const KINDS = ['kunjungan', 'pengawasan', 'pemutakhiran', 'bl', 'hr', 'surat_tugas', 'stnk', 'kendaraan', 'kendaraan_pair'];
@@ -31,6 +31,28 @@ function flags(u) {
   }
   if (u.kind === 'stnk' && u.meta?.berlaku && new Date(u.meta.berlaku) < new Date()) f.push('STNK habis masa berlaku');
   return f;
+}
+
+// Large view for the compare overlay: image inline, or PDF rendered in an iframe.
+function CmpView({ path }) {
+  const [url, setUrl] = useState(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let live = true; setUrl(null); setErr(false);
+    signedUrl(path).then((u) => { if (live) (u ? setUrl(u) : setErr(true)); });
+    return () => { live = false; };
+  }, [path]);
+  if (err) return <div className="pair-missing">Gagal memuat berkas</div>;
+  if (!url) return <div className="thumb thumb-load cmp-img" />;
+  if (path?.endsWith('.pdf')) {
+    return (
+      <div className="cmp-pdf-wrap">
+        <iframe title="STNK" src={url} />
+        <a href={url} target="_blank" rel="noreferrer" className="cmp-open">Buka di tab baru ↗</a>
+      </div>
+    );
+  }
+  return <img src={url} className="cmp-img" alt="" />;
 }
 
 export default function Review() {
@@ -282,7 +304,7 @@ export default function Review() {
               return (
                 <figure key={kk} className="cmp-fig">
                   <figcaption>{lab}{u && <Chip status={u.status} />}</figcaption>
-                  {u ? <SignedImg path={u.file_path} className="cmp-img" /> : <div className="pair-missing">Belum diunggah</div>}
+                  {u ? <CmpView path={u.file_path} /> : <div className="pair-missing">Belum diunggah</div>}
                   {u && (u.meta?.nomor_polisi || u.meta?.jenis) && <small className="cmp-meta">{[u.meta.nomor_polisi, u.meta.jenis].filter(Boolean).join(' · ')}</small>}
                 </figure>
               );
