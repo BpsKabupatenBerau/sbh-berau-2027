@@ -4,7 +4,7 @@ import { useAuth } from '../../lib/auth';
 import { ymNow, triwulanOf, TRIWULAN, fmtDateTime } from '../../lib/period';
 import { compressImage, getPosition } from '../../lib/media';
 import { submitUpload } from '../../lib/uploads';
-import { Page, Card, Icon, Chip, Spinner, Loading, Empty, GoButton, SignedImg, useToast } from '../../components/ui';
+import { Page, Card, Icon, Chip, Spinner, Loading, Empty, GoButton, SignedImg, Modal, useToast } from '../../components/ui';
 import { loadUpdating, latestUpdatingQuarter } from '../ppl/data';
 
 // Tahap updating (pemutakhiran) sebelum pencacahan: PPL/PML melihat 30 ruta per NKS
@@ -95,7 +95,9 @@ function PemSlot({ nks, uid, year, tw, slot, up, onDone, toast }) {
   const camRef = useRef();
   const galRef = useRef();
   const [busy, setBusy] = useState(false);
+  const [pick, setPick] = useState(false);
   const locked = up?.status === 'approved';
+  const choose = (ref) => { setPick(false); ref.current?.click(); };
 
   async function onFile(e) {
     const f = e.target.files?.[0]; e.target.value = '';
@@ -124,27 +126,26 @@ function PemSlot({ nks, uid, year, tw, slot, up, onDone, toast }) {
           <span style={{ position: 'absolute', left: 6, bottom: 6 }}><Chip status={up.status} /></span>
         </div>
       ) : (
-        <div className="drop pemslot-add">
-          {busy ? <Spinner small /> : (<>
-            <b>Foto {slot}</b>
-            <div className="pemslot-pick">
-              <button type="button" onClick={() => camRef.current.click()}><Icon name="camera" size={16} /> Kamera</button>
-              <button type="button" onClick={() => galRef.current.click()}><Icon name="upload" size={16} /> Galeri</button>
-            </div>
-          </>)}
-        </div>
+        <button type="button" className="drop pemslot-add" disabled={busy} onClick={() => setPick(true)}>
+          {busy ? <Spinner small /> : <><Icon name="camera" size={26} /><b>Foto {slot}</b></>}
+        </button>
       )}
       {up && (
         <div className="pemslot-meta">
           <small className="muted">🕒 {fmtDateTime(up.taken_at)}</small>
-          {!locked && (busy ? <small className="muted">Mengunggah…</small> : (
-            <span className="pemslot-redo">Ganti: <button className="linkish" onClick={() => camRef.current.click()}>Kamera</button> · <button className="linkish" onClick={() => galRef.current.click()}>Galeri</button></span>
-          ))}
+          {!locked && (busy ? <small className="muted">Mengunggah…</small>
+            : <button className="linkish" onClick={() => setPick(true)}>Ganti foto</button>)}
           {up.status === 'rejected' && up.review_note && <small className="t-err">“{up.review_note}”</small>}
         </div>
       )}
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
       <input ref={galRef} type="file" accept="image/*" hidden onChange={onFile} />
+      <Modal open={pick} title={`Foto ${slot} · NKS ${nks}`} onClose={() => setPick(false)}>
+        <div className="pick-sheet">
+          <button type="button" className="drop" onClick={() => choose(camRef)}><Icon name="camera" size={30} /><b>Kamera</b><small>Ambil foto langsung</small></button>
+          <button type="button" className="drop" onClick={() => choose(galRef)}><Icon name="upload" size={30} /><b>Galeri</b><small>Pilih dari galeri</small></button>
+        </div>
+      </Modal>
     </div>
   );
 }

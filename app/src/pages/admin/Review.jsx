@@ -1,11 +1,12 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
 import { currentPeriod, shiftPeriod, periodTitle, periodRangeLabel, inPeriod, monthLabel, fmtDateTime, fmtDate, TRIWULAN } from '../../lib/period';
 import { mapsLink } from '../../lib/media';
 import { signedUrls, KIND_LABEL } from '../../lib/uploads';
-import { Page, Card, Chip, Button, Icon, Loading, Empty, Modal, SignedImg, Lightbox, Pager, useToast } from '../../components/ui';
+import { Page, Card, Chip, Button, Icon, Loading, Empty, Modal, SignedImg, Lightbox, Pager, usePaged, useToast } from '../../components/ui';
 
-const KINDS = ['kunjungan', 'pengawasan', 'pemutakhiran', 'bl', 'hr', 'surat_tugas', 'stnk', 'kendaraan'];
+const KINDS = ['kunjungan', 'pengawasan', 'pemutakhiran', 'bl', 'hr', 'surat_tugas', 'stnk', 'kendaraan', 'kendaraan_pair'];
+const TAB_LABEL = { ...KIND_LABEL, kendaraan_pair: 'STNK + Kendaraan' };
 const STATUSES = [['pending', 'Menunggu'], ['rejected', 'Ditolak'], ['approved', 'Disetujui'], ['all', 'Semua']];
 const TERMINAL = (s) => s === 'approved' || s === 'di_kantor';
 const REASONS = {
@@ -48,8 +49,23 @@ export default function Review() {
   const [reject, setReject] = useState(null);
   const [busy, setBusy] = useState(false);
 
+  const isPair = kind === 'kendaraan_pair';
+
   const load = useCallback(async (pg) => {
     setItems(null); setSel(new Set());
+    if (isPair) {
+      // Load every petugas's STNK + vehicle photo together so they can be compared side by side.
+      const { data, error } = await supabase.from('uploads').select('*').in('kind', ['stnk', 'kendaraan']).order('created_at', { ascending: false });
+      if (error) { toast(errMsg(error), 'err'); setItems([]); return; }
+      setItems(data); setTotal(0);
+      signedUrls(data.map((u) => u.file_path));
+      const pIds = [...new Set(data.map((u) => u.user_id))].filter((id) => !maps.people[id]);
+      if (pIds.length) {
+        const { data: ps } = await supabase.from('profiles').select('id, full_name, username, role').in('id', pIds);
+        setMaps((m) => ({ ...m, people: { ...m.people, ...Object.fromEntries((ps || []).map((p) => [p.id, p])) } }));
+      }
+      return;
+    }
     const from = (pg - 1) * size;
     let q = supabase.from('uploads').select('*', { count: 'exact' }).eq('kind', kind)
       .order('created_at', { ascending: status === 'pending' }).range(from, from + size - 1);
@@ -79,6 +95,7 @@ export default function Review() {
 
   function pickKind(k) {
     setPage(1);
+    setNksQ('');
     setKind(k);
     setPer((p) => (p && hasPeriod(k) ? { ...p, part: k === 'kunjungan' ? (p.part || currentPeriod('kunjungan').part) : 0 } : null));
   }
@@ -91,7 +108,7 @@ export default function Review() {
     const verb = { approved: 'disetujui', rejected: 'ditolak', di_kantor: 'ditandai sudah di kantor', pending: 'dikembalikan' }[st] || 'diperbarui';
     toast(`${data} berkas ${verb}`, st === 'rejected' ? 'dark' : 'ok');
     setSel(new Set()); setReject(null);
-    const removing = !(status === 'all' || status === st);
+    const removing = !isPair && !(status === 'all' || status === st);
     setItems((cur) => (removing
       ? cur.filter((u) => !ids.includes(u.id))
       : cur.map((u) => (ids.includes(u.id) ? { ...u, status: st, review_note: note } : u))));
@@ -102,6 +119,19 @@ export default function Review() {
   const allIds = (items || []).filter((u) => !TERMINAL(u.status)).map((u) => u.id);
   const who = (id) => maps.people[id]?.full_name || maps.people[id]?.username || '…';
   const role = (id) => maps.people[id]?.role?.toUpperCase() || '';
+
+  // Pair tab: group STNK + vehicle photo by petugas, filter by status/name client-side.
+  const pairs = useMemo(() => {
+    if (!isPair || !items) return [];
+    const g = {};
+    items.forEach((u) => { (g[u.user_id] ||= { uid: u.user_id })[u.kind] = u; });
+    let arr = Object.values(g);
+    if (status !== 'all') arr = arr.filter((p) => p.stnk?.status === status || p.kendaraan?.status === status);
+    const qq = nksQ.trim().toLowerCase();
+    if (qq) arr = arr.filter((p) => (who(p.uid) || '').toLowerCase().includes(qq));
+    return arr.sort((a, b) => (who(a.uid) || '').localeCompare(who(b.uid) || ''));
+  }, [isPair, items, status, nksQ, maps]); // eslint-disable-line
+  const pairPg = usePaged(pairs);
 
   const title = (u) => {
     if (u.kind === 'pemutakhiran') return `NKS ${u.nks} · foto ${u.period_part}`;
@@ -125,7 +155,7 @@ export default function Review() {
   return (
     <Page title="Verifikasi" subtitle="Periksa foto & berkas dari lapangan" wide>
       <div className="filters">
-        <div className="seg">{KINDS.map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => pickKind(k)}>{KIND_LABEL[k]}</button>)}</div>
+        <div className="seg">{KINDS.map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => pickKind(k)}>{TAB_LABEL[k]}</button>)}</div>
         <div className="seg">{STATUSES.map(([k, l]) => <button key={k} className={status === k ? 'on' : ''} onClick={() => { setPage(1); setStatus(k); }}>{l}</button>)}</div>
         {hasPeriod(kind) && (
           <div className="seg">
@@ -142,10 +172,15 @@ export default function Review() {
             <Icon name="search" size={16} /><input placeholder="NKS…" value={nksQ} onChange={(e) => setNksQ(e.target.value)} inputMode="numeric" />
           </form>
         )}
+        {isPair && (
+          <div className="search sm">
+            <Icon name="search" size={16} /><input placeholder="Nama petugas…" value={nksQ} onChange={(e) => setNksQ(e.target.value)} />
+          </div>
+        )}
       </div>
       {per && kind === 'kunjungan' && <p className="hint">{periodRangeLabel(per)}</p>}
 
-      {items && items.length > 0 && !TERMINAL(status) && (
+      {!isPair && items && items.length > 0 && !TERMINAL(status) && (
         <div className="bulkbar">
           <label className="toggle"><input type="checkbox" checked={sel.size > 0 && sel.size === allIds.length}
             onChange={(e) => setSel(e.target.checked ? new Set(allIds) : new Set())} /> Pilih semua ({allIds.length})</label>
@@ -157,7 +192,42 @@ export default function Review() {
         </div>
       )}
 
-      {!items ? <Loading /> : !items.length ? (
+      {!items ? <Loading /> : isPair ? (
+        pairs.length === 0 ? (
+          <Empty icon="shield" title="Tidak ada data">Tidak ada STNK / kendaraan untuk filter ini.</Empty>
+        ) : (
+          <div className="review-grid pairgrid">
+            {pairPg.slice.map((p) => (
+              <Card key={p.uid} className="rcard pair-card">
+                <div className="rbody"><div className="rtitle"><b>{who(p.uid)} · {role(p.uid)}</b></div></div>
+                <div className="pair-imgs">
+                  {[['stnk', 'STNK'], ['kendaraan', 'Kendaraan']].map(([kk, lab]) => {
+                    const u = p[kk];
+                    return (
+                      <div key={kk} className="pair-col">
+                        <div className="pair-lab"><span>{lab}</span>{u && <Chip status={u.status} />}</div>
+                        {u ? <SignedImg path={u.file_path} className="rimg" onClick={() => !u.file_path.endsWith('.pdf') && setZoom(u)} />
+                           : <div className="pair-missing">Belum diunggah</div>}
+                        {u && u.status === 'rejected' && u.review_note && <small className="t-err">“{u.review_note}”</small>}
+                        {u && (
+                          <div className="ract sm">
+                            {!TERMINAL(u.status) && <Button variant="ok" icon="check" busy={busy} onClick={() => decide([u.id], 'approved')}>Setujui</Button>}
+                            {u.status !== 'rejected' && u.status !== 'di_kantor' && <Button variant="danger-ghost" icon="x" onClick={() => setReject({ ids: [u.id], note: '', rk: kk })}>Tolak</Button>}
+                            {u.status !== 'pending' && <Button variant="ghost" onClick={() => decide([u.id], 'pending')}>Batalkan</Button>}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {p.stnk && p.kendaraan && !TERMINAL(p.stnk.status) && !TERMINAL(p.kendaraan.status) && (
+                  <div className="ract"><Button variant="ok" icon="check" busy={busy} onClick={() => decide([p.stnk.id, p.kendaraan.id], 'approved')}>Setujui keduanya</Button></div>
+                )}
+              </Card>
+            ))}
+          </div>
+        )
+      ) : !items.length ? (
         <Empty icon="shield" title={status === 'pending' ? 'Semua sudah diperiksa 🎉' : 'Tidak ada data'}>Tidak ada berkas untuk filter ini.</Empty>
       ) : (
         <div className="review-grid">
@@ -192,10 +262,10 @@ export default function Review() {
           })}
         </div>
       )}
-      {total > 0 && (
+      {isPair ? (pairs.length > 0 && <Pager {...pairPg} />) : (total > 0 && (
         <Pager page={page} pages={Math.max(1, Math.ceil(total / size))} size={size} total={total}
                setSize={(n) => { setPage(1); setSize(n); }} setPage={setPage} />
-      )}
+      ))}
 
       {zoom && <Lightbox path={zoom.file_path} onClose={() => setZoom(null)} caption={`${title(zoom)} · ${subline(zoom)}`} />}
 
@@ -205,7 +275,7 @@ export default function Review() {
                <Button variant="danger" busy={busy} disabled={!reject?.note.trim()} onClick={() => decide(reject.ids, 'rejected', reject.note.trim())}>Tolak</Button>
              </>}>
         <p className="muted">Catatan ini dilihat petugas, lalu mereka mengunggah ulang.</p>
-        <div className="reasons">{(REASONS[kind] || []).map((r) => <button key={r} type="button" className={reject?.note === r ? 'on' : ''} onClick={() => setReject((x) => ({ ...x, note: x?.note === r ? '' : r }))}>{r}</button>)}</div>
+        <div className="reasons">{(REASONS[reject?.rk || kind] || []).map((r) => <button key={r} type="button" className={reject?.note === r ? 'on' : ''} onClick={() => setReject((x) => ({ ...x, note: x?.note === r ? '' : r }))}>{r}</button>)}</div>
         <textarea rows={3} value={reject?.note || ''} onChange={(e) => setReject((x) => ({ ...x, note: e.target.value }))} placeholder="Tulis alasan penolakan…" autoFocus />
       </Modal>
     </Page>
