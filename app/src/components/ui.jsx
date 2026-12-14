@@ -170,10 +170,12 @@ export function SignedImg({ path, url, alt = '', className = '', onClick }) {
     if (path) signedUrl(path).then((u) => { if (!live) return; u ? setSrc(u) : setErr(true); });
     return () => { live = false; };
   }, [path, url]);
-  if (path?.endsWith('.pdf')) {
-    return <a className={`thumb thumb-pdf ${className}`} href={src || '#'} target="_blank" rel="noreferrer"><Icon name="file" size={28} /><span>PDF</span></a>;
+  const pdf = path?.endsWith('.pdf');
+  if (err) return <div className={`thumb thumb-err ${className}`}><Icon name="alert" /><span>Hilang</span></div>;
+  if (pdf) {
+    if (!src) return <div className={`thumb thumb-pdf ${className}`}><Icon name="file" size={28} /><span>…</span></div>;
+    return <a className={`thumb thumb-pdf ${className}`} href={src} target="_blank" rel="noreferrer"><Icon name="file" size={28} /><span>PDF</span></a>;
   }
-  if (err) return <div className={`thumb thumb-err ${className}`}><Icon name="alert" /></div>;
   if (!src) return <div className={`thumb thumb-load ${className}`} />;
   return <img className={`thumb ${className}`} src={src} alt={alt} loading="lazy" onClick={onClick} />;
 }

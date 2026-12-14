@@ -3,6 +3,7 @@ import { supabase, errMsg } from '../../lib/supabase';
 import { currentPeriod, shiftPeriod, periodTitle, periodRangeLabel, inPeriod, monthLabel, fmtDateTime, fmtDate, TRIWULAN } from '../../lib/period';
 import { mapsLink } from '../../lib/media';
 import { signedUrls, signedUrl, KIND_LABEL } from '../../lib/uploads';
+import { useAuth } from '../../lib/auth';
 import { Page, Card, Chip, Button, Icon, Loading, Empty, Modal, SignedImg, Lightbox, Pager, usePaged, useToast } from '../../components/ui';
 
 const KINDS = ['kunjungan', 'pengawasan', 'pemutakhiran', 'bl', 'hr', 'surat_tugas', 'stnk', 'kendaraan', 'kendaraan_pair'];
@@ -57,6 +58,7 @@ function CmpView({ path }) {
 
 export default function Review() {
   const toast = useToast();
+  const { profile } = useAuth();
   const [kind, setKind] = useState('kunjungan');
   const [status, setStatus] = useState('pending');
   const [per, setPer] = useState(null);           // null = all periods
@@ -72,8 +74,45 @@ export default function Review() {
   const [hist, setHist] = useState(null);
   const [reject, setReject] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [staff, setStaff] = useState([]);       // korlap/pml/ppl for filter dropdowns
+  const [nksList, setNksList] = useState([]);    // {nks, korlap_id, pml_id, ppl_id}
+  const [fKorlap, setFKorlap] = useState('');
+  const [fPml, setFPml] = useState('');
+  const [fPpl, setFPpl] = useState('');
 
   const isPair = kind === 'kendaraan_pair';
+  const nksTied = ['kunjungan', 'pengawasan', 'pemutakhiran', 'bl', 'hr'].includes(kind);
+
+  useEffect(() => {
+    supabase.from('profiles').select('id, full_name, username, role').in('role', ['korlap', 'pml', 'ppl']).order('full_name')
+      .then(({ data }) => setStaff(data || []));
+    supabase.from('nks').select('nks, korlap_id, pml_id, ppl_id').then(({ data }) => setNksList(data || []));
+  }, []);
+
+  const staffMatch = useCallback((qq) => {
+    const s = qq.toLowerCase();
+    return staff.filter((p) => `${p.full_name || ''} ${p.username || ''}`.toLowerCase().includes(s)).map((p) => p.id);
+  }, [staff]);
+  // Dropdown selection -> set of NKS (for nks-tied kinds) and set of uploader ids (for petugas kinds).
+  const allowedNksCodes = useMemo(() => {
+    if (!fKorlap && !fPml && !fPpl) return null;
+    return nksList.filter((n) => (!fKorlap || n.korlap_id === fKorlap) && (!fPml || n.pml_id === fPml) && (!fPpl || n.ppl_id === fPpl)).map((n) => n.nks);
+  }, [fKorlap, fPml, fPpl, nksList]);
+  const allowedUserIds = useMemo(() => {
+    if (!fKorlap && !fPml && !fPpl) return null;
+    const set = new Set();
+    if (fPpl) set.add(fPpl);
+    if (fPml) set.add(fPml);
+    if (fKorlap) nksList.filter((n) => n.korlap_id === fKorlap).forEach((n) => { if (n.pml_id) set.add(n.pml_id); if (n.ppl_id) set.add(n.ppl_id); });
+    return [...set];
+  }, [fKorlap, fPml, fPpl, nksList]);
+  const relevant = useMemo(() => ({
+    pml: new Set(nksList.map((n) => n.pml_id).filter(Boolean)),
+    ppl: new Set(nksList.map((n) => n.ppl_id).filter(Boolean)),
+  }), [nksList]);
+  const korlapOpts = useMemo(() => staff.filter((s) => s.role === 'korlap'), [staff]);
+  const pmlOpts = useMemo(() => staff.filter((s) => s.role === 'pml' && relevant.pml.has(s.id)), [staff, relevant]);
+  const pplOpts = useMemo(() => staff.filter((s) => s.role === 'ppl' && relevant.ppl.has(s.id)), [staff, relevant]);
 
   const load = useCallback(async (pg) => {
     setItems(null); setSel(new Set());
@@ -98,7 +137,22 @@ export default function Review() {
       q = q.eq('period_year', per.year).eq('period_month', per.month);
       if (kind === 'kunjungan') q = q.eq('period_part', per.part);
     }
-    if (nksQ.trim() && ['kunjungan', 'pengawasan', 'bl', 'hr', 'pemutakhiran'].includes(kind)) q = q.ilike('nks', `${nksQ.trim()}%`);
+    // Person filters (Korlap/PML/PPL) + text search. nks-tied kinds filter by NKS set; others by uploader set.
+    const qq = nksQ.trim();
+    if (nksTied) {
+      let codes = allowedNksCodes;
+      if (qq && !/^\d+$/.test(qq) && nksList.length) {
+        const ids = staffMatch(qq);
+        const byName = nksList.filter((n) => ids.includes(n.ppl_id) || ids.includes(n.pml_id) || ids.includes(n.korlap_id)).map((n) => n.nks);
+        codes = codes ? codes.filter((c) => byName.includes(c)) : byName;
+      }
+      if (codes) { if (!codes.length) { setItems([]); setTotal(0); return; } q = q.in('nks', codes); }
+      if (qq && /^\d+$/.test(qq)) q = q.ilike('nks', `${qq}%`);
+    } else {
+      let ids = allowedUserIds;
+      if (qq) { const m = staffMatch(qq); ids = ids ? ids.filter((i) => m.includes(i)) : m; }
+      if (ids) { if (!ids.length) { setItems([]); setTotal(0); return; } q = q.in('user_id', ids); }
+    }
     const { data, error, count } = await q;
     if (error) { toast(errMsg(error), 'err'); setItems([]); return; }
     setItems(data); setTotal(count || 0);
@@ -113,9 +167,9 @@ export default function Review() {
       people: { ...m.people, ...Object.fromEntries((ps || []).map((p) => [p.id, p])) },
       ruta: { ...m.ruta, ...Object.fromEntries((rs || []).map((r) => [r.id, r])) },
     }));
-  }, [kind, status, per, nksQ, size, maps, toast]);
+  }, [kind, status, per, nksQ, size, maps, toast, nksTied, allowedNksCodes, allowedUserIds, staffMatch, nksList]);
 
-  useEffect(() => { load(page); }, [kind, status, per?.year, per?.month, per?.part, size, page]); // eslint-disable-line
+  useEffect(() => { load(page); }, [kind, status, per?.year, per?.month, per?.part, size, page, fKorlap, fPml, fPpl]); // eslint-disable-line
   // Re-fetch when the admin returns to the tab, so a re-uploaded (replaced) file is never shown stale.
   useEffect(() => {
     const onFocus = () => { if (document.visibilityState === 'visible') load(page); };
@@ -166,10 +220,11 @@ export default function Review() {
     items.forEach((u) => { (g[u.user_id] ||= { uid: u.user_id })[u.kind] = u; });
     let arr = Object.values(g);
     if (status !== 'all') arr = arr.filter((p) => p.stnk?.status === status || p.kendaraan?.status === status);
+    if (allowedUserIds) arr = arr.filter((p) => allowedUserIds.includes(p.uid));
     const qq = nksQ.trim().toLowerCase();
     if (qq) arr = arr.filter((p) => (who(p.uid) || '').toLowerCase().includes(qq));
     return arr.sort((a, b) => (who(a.uid) || '').localeCompare(who(b.uid) || ''));
-  }, [isPair, items, status, nksQ, maps]); // eslint-disable-line
+  }, [isPair, items, status, nksQ, maps, allowedUserIds]); // eslint-disable-line
   const pairPg = usePaged(pairs);
 
   const title = (u) => {
@@ -206,16 +261,27 @@ export default function Review() {
             </>}
           </div>
         )}
-        {(kind === 'kunjungan' || kind === 'pengawasan') && (
-          <form className="search sm" onSubmit={(e) => { e.preventDefault(); if (page === 1) load(1); else setPage(1); }}>
-            <Icon name="search" size={16} /><input placeholder="NKS…" value={nksQ} onChange={(e) => setNksQ(e.target.value)} inputMode="numeric" />
-          </form>
+      </div>
+      <div className="filters filters-2">
+        {profile.role === 'admin' && (
+          <select className="fsel" value={fKorlap} onChange={(e) => { setPage(1); setFKorlap(e.target.value); }}>
+            <option value="">Semua Korlap</option>
+            {korlapOpts.map((s) => <option key={s.id} value={s.id}>{s.full_name || s.username}</option>)}
+          </select>
         )}
-        {isPair && (
-          <div className="search sm">
-            <Icon name="search" size={16} /><input placeholder="Nama petugas…" value={nksQ} onChange={(e) => setNksQ(e.target.value)} />
-          </div>
-        )}
+        <select className="fsel" value={fPml} onChange={(e) => { setPage(1); setFPml(e.target.value); }}>
+          <option value="">Semua PML</option>
+          {pmlOpts.map((s) => <option key={s.id} value={s.id}>{s.full_name || s.username}</option>)}
+        </select>
+        <select className="fsel" value={fPpl} onChange={(e) => { setPage(1); setFPpl(e.target.value); }}>
+          <option value="">Semua PPL</option>
+          {pplOpts.map((s) => <option key={s.id} value={s.id}>{s.full_name || s.username}</option>)}
+        </select>
+        <form className="search sm" onSubmit={(e) => { e.preventDefault(); if (isPair) return; if (page === 1) load(1); else setPage(1); }}>
+          <Icon name="search" size={16} />
+          <input placeholder={nksTied ? 'Cari NKS / nama petugas…' : 'Cari nama petugas…'} value={nksQ} onChange={(e) => setNksQ(e.target.value)} />
+        </form>
+        {(fKorlap || fPml || fPpl || nksQ) && <button type="button" className="linkish reset-f" onClick={() => { setPage(1); setFKorlap(''); setFPml(''); setFPpl(''); setNksQ(''); }}>Reset</button>}
       </div>
       {per && kind === 'kunjungan' && <p className="hint">{periodRangeLabel(per)}</p>}
 

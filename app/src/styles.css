@@ -381,6 +381,12 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .tl-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .tl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .tl-head .muted { font-size: 12px; font-weight: 400; }
+/* Verifikasi filter row */
+.filters-2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.fsel { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); color: var(--ink); font: inherit; font-size: 13px; max-width: 190px; }
+.filters-2 .search.sm { flex: 1; min-width: 150px; }
+.filters-2 .reset-f { white-space: nowrap; }
+.thumb-err { flex-direction: column; gap: 2px; font-size: 10px; color: var(--muted); text-align: center; }
 @media (max-width: 640px) { .cmp-grid { grid-template-columns: 1fr; overflow-y: auto; } .cmp-img { min-height: 40vh; } }
 
 /* ---------------- login ---------------- */
