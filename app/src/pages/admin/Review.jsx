@@ -310,7 +310,7 @@ export default function Review() {
                setSize={(n) => { setPage(1); setSize(n); }} setPage={setPage} />
       ))}
 
-      {zoom && <Lightbox path={zoom.file_path} onClose={() => setZoom(null)} caption={`${title(zoom)} · ${subline(zoom)}`} />}
+      {zoom && <Lightbox path={zoom.file_path} onClose={() => setZoom(null)} caption={zoom._hist ? '' : `${title(zoom)} · ${subline(zoom)}`} />}
 
       {compare && (
         <div className="cmp" onClick={() => setCompare(null)}>
@@ -336,12 +336,15 @@ export default function Review() {
           <ol className="timeline">
             {hist.events.map((e, i) => (
               <li key={i} className={e.event === 'reviewed' ? `tl-${e.status}` : 'tl-up'}>
-                <div className="tl-head">
-                  <b>{e.event === 'uploaded' ? 'Diunggah' : e.status === 'approved' ? 'Disetujui' : e.status === 'rejected' ? 'Ditolak' : 'Ditandai di kantor'}</b>
-                  <span className="muted">{fmtDateTime(e.created_at)}</span>
+                <SignedImg path={e.file_path} className="tl-thumb" onClick={() => !e.file_path?.endsWith('.pdf') && setZoom({ file_path: e.file_path, _hist: true })} />
+                <div className="tl-body">
+                  <div className="tl-head">
+                    <b>{e.event === 'uploaded' ? 'Diunggah' : e.status === 'approved' ? 'Disetujui' : e.status === 'rejected' ? 'Ditolak' : 'Ditandai di kantor'}</b>
+                    <span className="muted">{fmtDateTime(e.created_at)}</span>
+                  </div>
+                  <small className="muted">oleh {(e.event === 'uploaded' ? e.uploader : e.actor)?.full_name || (e.event === 'uploaded' ? e.uploader : e.actor)?.username || '—'}</small>
+                  {e.note && <small className="t-err">“{e.note}”</small>}
                 </div>
-                <small className="muted">oleh {(e.event === 'uploaded' ? e.uploader : e.actor)?.full_name || (e.event === 'uploaded' ? e.uploader : e.actor)?.username || '—'}</small>
-                {e.note && <small className="t-err">“{e.note}”</small>}
               </li>
             ))}
           </ol>

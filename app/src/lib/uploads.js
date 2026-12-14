@@ -85,7 +85,8 @@ async function sendJob(job) {
     if (!isNetErr(error)) await removeFiles([job.path]);
     throw error;
   }
-  if (data?.replaced_path) removeFiles([data.replaced_path]).catch(() => {});
+  // Keep replaced files (do NOT delete data.replaced_path): the upload history/audit trail
+  // shows every version, so each past upload must remain viewable.
   return data.upload;
 }
 
