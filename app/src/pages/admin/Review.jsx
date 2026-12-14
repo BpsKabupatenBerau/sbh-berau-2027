@@ -69,6 +69,7 @@ export default function Review() {
   const [sel, setSel] = useState(new Set());
   const [zoom, setZoom] = useState(null);
   const [compare, setCompare] = useState(null);
+  const [hist, setHist] = useState(null);
   const [reject, setReject] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -115,6 +116,21 @@ export default function Review() {
   }, [kind, status, per, nksQ, size, maps, toast]);
 
   useEffect(() => { load(page); }, [kind, status, per?.year, per?.month, per?.part, size, page]); // eslint-disable-line
+  // Re-fetch when the admin returns to the tab, so a re-uploaded (replaced) file is never shown stale.
+  useEffect(() => {
+    const onFocus = () => { if (document.visibilityState === 'visible') load(page); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
+  }, [load, page]);
+
+  async function openHist(u) {
+    setHist({ id: u.id, events: null });
+    const { data } = await supabase.from('upload_events')
+      .select('event, status, note, file_path, created_at, actor:actor_id(full_name, username), uploader:user_id(full_name, username)')
+      .eq('upload_id', u.id).order('created_at', { ascending: true }).order('id', { ascending: true });
+    setHist((h) => (h && h.id === u.id ? { ...h, events: data || [] } : h));
+  }
 
   function pickKind(k) {
     setPage(1);
@@ -234,6 +250,7 @@ export default function Review() {
                         {u ? <SignedImg path={u.file_path} className="rimg" onClick={() => !u.file_path.endsWith('.pdf') && setZoom(u)} />
                            : <div className="pair-missing">Belum diunggah</div>}
                         {u && u.status === 'rejected' && u.review_note && <small className="t-err">“{u.review_note}”</small>}
+                        {u && <button className="linkish" onClick={() => openHist(u)}>Riwayat</button>}
                         {u && (
                           <div className="ract sm">
                             {!TERMINAL(u.status) && <Button variant="ok" icon="check" busy={busy} onClick={() => decide([u.id], 'approved')}>Setujui</Button>}
@@ -276,6 +293,7 @@ export default function Review() {
                   {u.lat != null && <small><a href={mapsLink(u.lat, u.lng)} target="_blank" rel="noreferrer"><Icon name="map" size={13} /> {u.lat.toFixed(5)}, {u.lng.toFixed(5)}</a> ±{Math.round(u.accuracy_m || 0)} m</small>}
                   {f.length > 0 && <div className="rflags">{f.map((x) => <span key={x}>{x}</span>)}</div>}
                   {u.status === 'rejected' && u.review_note && <small className="t-err">“{u.review_note}”</small>}
+                  <button className="linkish" onClick={() => openHist(u)}>Riwayat berkas</button>
                 </div>
                 <div className="ract">
                   {!TERMINAL(u.status) && <Button variant="ok" icon="check" busy={busy} onClick={() => decide([u.id], 'approved')}>Setujui</Button>}
@@ -312,6 +330,23 @@ export default function Review() {
           </div>
         </div>
       )}
+
+      <Modal open={!!hist} title="Riwayat berkas" onClose={() => setHist(null)}>
+        {!hist?.events ? <Loading /> : !hist.events.length ? <Empty title="Belum ada riwayat" /> : (
+          <ol className="timeline">
+            {hist.events.map((e, i) => (
+              <li key={i} className={e.event === 'reviewed' ? `tl-${e.status}` : 'tl-up'}>
+                <div className="tl-head">
+                  <b>{e.event === 'uploaded' ? 'Diunggah' : e.status === 'approved' ? 'Disetujui' : e.status === 'rejected' ? 'Ditolak' : 'Ditandai di kantor'}</b>
+                  <span className="muted">{fmtDateTime(e.created_at)}</span>
+                </div>
+                <small className="muted">oleh {(e.event === 'uploaded' ? e.uploader : e.actor)?.full_name || (e.event === 'uploaded' ? e.uploader : e.actor)?.username || '—'}</small>
+                {e.note && <small className="t-err">“{e.note}”</small>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Modal>
 
       <Modal open={!!reject} title={`Tolak ${reject?.ids.length || ''} berkas`} onClose={() => setReject(null)}
              footer={<>
