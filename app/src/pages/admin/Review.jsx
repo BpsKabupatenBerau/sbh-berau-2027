@@ -205,7 +205,7 @@ export default function Review() {
                <Button variant="danger" busy={busy} disabled={!reject?.note.trim()} onClick={() => decide(reject.ids, 'rejected', reject.note.trim())}>Tolak</Button>
              </>}>
         <p className="muted">Catatan ini dilihat petugas, lalu mereka mengunggah ulang.</p>
-        <div className="reasons">{(REASONS[kind] || []).map((r) => <button key={r} type="button" onClick={() => setReject((x) => ({ ...x, note: r }))}>{r}</button>)}</div>
+        <div className="reasons">{(REASONS[kind] || []).map((r) => <button key={r} type="button" className={reject?.note === r ? 'on' : ''} onClick={() => setReject((x) => ({ ...x, note: x?.note === r ? '' : r }))}>{r}</button>)}</div>
         <textarea rows={3} value={reject?.note || ''} onChange={(e) => setReject((x) => ({ ...x, note: e.target.value }))} placeholder="Tulis alasan penolakan…" autoFocus />
       </Modal>
     </Page>

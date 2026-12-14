@@ -286,6 +286,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .reasons button { border: 1px solid var(--line); background: var(--brand-ll); border-radius: 999px; padding: 6px 11px; font-size: 13px; cursor: pointer; }
 .reasons button:hover { border-color: var(--brand); }
+.reasons button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
 .cred { margin-top: 10px; padding: 8px 16px 14px !important; }
 .toast { position: fixed; left: 50%; bottom: calc(var(--nav-h) + var(--safe-b) + 14px); transform: translateX(-50%); z-index: 120; max-width: min(92vw, 460px);
          padding: 12px 18px; border-radius: 12px; color: #fff; background: #1b2633; box-shadow: var(--shadow-lg); font-size: 14px; font-weight: 600;
