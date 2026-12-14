@@ -3,9 +3,9 @@ import { supabase, errMsg } from '../../lib/supabase';
 import { currentPeriod, shiftPeriod, periodTitle, periodRangeLabel, inPeriod, monthLabel, fmtDateTime, fmtDate, TRIWULAN } from '../../lib/period';
 import { mapsLink } from '../../lib/media';
 import { signedUrls, KIND_LABEL } from '../../lib/uploads';
-import { Page, Card, Chip, Button, Icon, Loading, Empty, Modal, SignedImg, Lightbox, useToast } from '../../components/ui';
+import { Page, Card, Chip, Button, Icon, Loading, Empty, Modal, SignedImg, Lightbox, Pager, useToast } from '../../components/ui';
 
-const KINDS = ['kunjungan', 'pengawasan', 'bl', 'hr', 'surat_tugas', 'stnk', 'kendaraan'];
+const KINDS = ['kunjungan', 'pengawasan', 'pemutakhiran', 'bl', 'hr', 'surat_tugas', 'stnk', 'kendaraan'];
 const STATUSES = [['pending', 'Menunggu'], ['rejected', 'Ditolak'], ['approved', 'Disetujui'], ['all', 'Semua']];
 const TERMINAL = (s) => s === 'approved' || s === 'di_kantor';
 const REASONS = {
@@ -16,13 +16,13 @@ const REASONS = {
   kendaraan: ['Pelat nomor tidak terlihat', 'Kendaraan tidak sesuai STNK', 'Foto buram / gelap'],
   bl: ['Berkas tidak terbaca', 'Halaman tidak lengkap', 'Bukan BL ruta ini', 'Bukan bulan ini'],
   hr: ['Berkas tidak terbaca', 'Halaman tidak lengkap', 'Bukan HR ruta ini', 'Bukan triwulan ini'],
+  pemutakhiran: ['Foto buram / gelap', 'Bukan di lokasi NKS', 'Foto tidak relevan', 'Bukan triwulan ini'],
 };
-const PAGE = 48;
 const hasPeriod = (k) => k === 'kunjungan' || k === 'pengawasan' || k === 'surat_tugas';
 
 function flags(u) {
   const f = [];
-  if ((u.kind === 'kunjungan' || u.kind === 'pengawasan' || u.kind === 'kendaraan') && u.lat == null) f.push('Tanpa lokasi');
+  if ((u.kind === 'kunjungan' || u.kind === 'pengawasan' || u.kind === 'kendaraan' || u.kind === 'pemutakhiran') && u.lat == null) f.push('Tanpa lokasi');
   if (u.accuracy_m > 200) f.push(`GPS kasar ±${Math.round(u.accuracy_m)} m`);
   if ((u.kind === 'kunjungan' || u.kind === 'pengawasan') && u.taken_at && u.period_month) {
     const p = { year: u.period_year, month: u.period_month, part: u.kind === 'kunjungan' ? u.period_part : 0 };
@@ -39,31 +39,32 @@ export default function Review() {
   const [per, setPer] = useState(null);           // null = all periods
   const [nksQ, setNksQ] = useState('');
   const [items, setItems] = useState(null);
-  const [more, setMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
+  const [total, setTotal] = useState(0);
   const [maps, setMaps] = useState({ people: {}, ruta: {} });
   const [sel, setSel] = useState(new Set());
   const [zoom, setZoom] = useState(null);
   const [reject, setReject] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async (append = false) => {
-    if (!append) { setItems(null); setSel(new Set()); }
-    const from = append ? items.length : 0;
-    let q = supabase.from('uploads').select('*').eq('kind', kind)
-      .order('created_at', { ascending: status === 'pending' }).range(from, from + PAGE - 1);
+  const load = useCallback(async (pg) => {
+    setItems(null); setSel(new Set());
+    const from = (pg - 1) * size;
+    let q = supabase.from('uploads').select('*', { count: 'exact' }).eq('kind', kind)
+      .order('created_at', { ascending: status === 'pending' }).range(from, from + size - 1);
     if (status !== 'all') q = q.eq('status', status);
     if (per && hasPeriod(kind)) {
       q = q.eq('period_year', per.year).eq('period_month', per.month);
       if (kind === 'kunjungan') q = q.eq('period_part', per.part);
     }
-    if (nksQ.trim() && ['kunjungan', 'pengawasan', 'bl', 'hr'].includes(kind)) q = q.ilike('nks', `${nksQ.trim()}%`);
-    const { data, error } = await q;
+    if (nksQ.trim() && ['kunjungan', 'pengawasan', 'bl', 'hr', 'pemutakhiran'].includes(kind)) q = q.ilike('nks', `${nksQ.trim()}%`);
+    const { data, error, count } = await q;
     if (error) { toast(errMsg(error), 'err'); setItems([]); return; }
-    const next = append ? [...items, ...data] : data;
-    setItems(next); setMore(data.length === PAGE);
+    setItems(data); setTotal(count || 0);
     signedUrls(data.map((u) => u.file_path));
-    const pIds = [...new Set(next.map((u) => u.user_id))].filter((id) => !maps.people[id]);
-    const rIds = [...new Set(next.map((u) => u.ruta_id).filter(Boolean))].filter((id) => !maps.ruta[id]);
+    const pIds = [...new Set(data.map((u) => u.user_id))].filter((id) => !maps.people[id]);
+    const rIds = [...new Set(data.map((u) => u.ruta_id).filter(Boolean))].filter((id) => !maps.ruta[id]);
     const [{ data: ps }, { data: rs }] = await Promise.all([
       pIds.length ? supabase.from('profiles').select('id, full_name, username, role').in('id', pIds) : { data: [] },
       rIds.length ? supabase.from('ruta').select('id, no_urut, nama_krt').in('id', rIds) : { data: [] },
@@ -72,11 +73,12 @@ export default function Review() {
       people: { ...m.people, ...Object.fromEntries((ps || []).map((p) => [p.id, p])) },
       ruta: { ...m.ruta, ...Object.fromEntries((rs || []).map((r) => [r.id, r])) },
     }));
-  }, [kind, status, per, nksQ, items, maps, toast]);
+  }, [kind, status, per, nksQ, size, maps, toast]);
 
-  useEffect(() => { load(false); }, [kind, status, per?.year, per?.month, per?.part]); // eslint-disable-line
+  useEffect(() => { load(page); }, [kind, status, per?.year, per?.month, per?.part, size, page]); // eslint-disable-line
 
   function pickKind(k) {
+    setPage(1);
     setKind(k);
     setPer((p) => (p && hasPeriod(k) ? { ...p, part: k === 'kunjungan' ? (p.part || currentPeriod('kunjungan').part) : 0 } : null));
   }
@@ -89,9 +91,11 @@ export default function Review() {
     const verb = { approved: 'disetujui', rejected: 'ditolak', di_kantor: 'ditandai sudah di kantor', pending: 'dikembalikan' }[st] || 'diperbarui';
     toast(`${data} berkas ${verb}`, st === 'rejected' ? 'dark' : 'ok');
     setSel(new Set()); setReject(null);
-    setItems((cur) => (status === 'all' || status === st
-      ? cur.map((u) => (ids.includes(u.id) ? { ...u, status: st, review_note: note } : u))
-      : cur.filter((u) => !ids.includes(u.id))));
+    const removing = !(status === 'all' || status === st);
+    setItems((cur) => (removing
+      ? cur.filter((u) => !ids.includes(u.id))
+      : cur.map((u) => (ids.includes(u.id) ? { ...u, status: st, review_note: note } : u))));
+    if (removing) setTotal((t) => Math.max(0, t - ids.length));
   }
 
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -100,6 +104,7 @@ export default function Review() {
   const role = (id) => maps.people[id]?.role?.toUpperCase() || '';
 
   const title = (u) => {
+    if (u.kind === 'pemutakhiran') return `NKS ${u.nks} · foto ${u.period_part}`;
     if (['kunjungan', 'pengawasan', 'bl', 'hr'].includes(u.kind)) {
       const r = maps.ruta[u.ruta_id];
       return `NKS ${u.nks}${r ? ` · Ruta ${r.no_urut} ${r.nama_krt}` : ''}`;
@@ -111,6 +116,7 @@ export default function Review() {
     if (u.kind === 'pengawasan') return `${monthLabel(u.period_year, u.period_month)} · oleh ${who(u.user_id)}`;
     if (u.kind === 'bl') return `BL ${monthLabel(u.period_year, u.period_month)} · oleh ${who(u.user_id)}`;
     if (u.kind === 'hr') return `HR Triwulan ${TRIWULAN[(u.period_part || 1) - 1]} ${u.period_year} · oleh ${who(u.user_id)}`;
+    if (u.kind === 'pemutakhiran') return `Pemutakhiran TW ${TRIWULAN[(u.period_month || 1) - 1]} ${u.period_year} · oleh ${who(u.user_id)} (${role(u.user_id)})`;
     if (u.kind === 'surat_tugas') return `${monthLabel(u.period_year, u.period_month)} · No. ${u.meta?.nomor || '—'}`;
     const m = u.meta || {};
     return [m.nomor_polisi, m.jenis, m.berlaku && `berlaku s.d. ${fmtDate(m.berlaku)}`].filter(Boolean).join(' · ');
@@ -120,19 +126,19 @@ export default function Review() {
     <Page title="Verifikasi" subtitle="Periksa foto & berkas dari lapangan" wide>
       <div className="filters">
         <div className="seg">{KINDS.map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => pickKind(k)}>{KIND_LABEL[k]}</button>)}</div>
-        <div className="seg">{STATUSES.map(([k, l]) => <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}</button>)}</div>
+        <div className="seg">{STATUSES.map(([k, l]) => <button key={k} className={status === k ? 'on' : ''} onClick={() => { setPage(1); setStatus(k); }}>{l}</button>)}</div>
         {hasPeriod(kind) && (
           <div className="seg">
-            <button className={!per ? 'on' : ''} onClick={() => setPer(null)}>Semua periode</button>
-            <button className={per ? 'on' : ''} onClick={() => setPer(per || currentPeriod(kind))}>{per ? periodTitle(per) : 'Pilih periode'}</button>
+            <button className={!per ? 'on' : ''} onClick={() => { setPage(1); setPer(null); }}>Semua periode</button>
+            <button className={per ? 'on' : ''} onClick={() => { setPage(1); setPer(per || currentPeriod(kind)); }}>{per ? periodTitle(per) : 'Pilih periode'}</button>
             {per && <>
-              <button onClick={() => setPer(shiftPeriod(per, -1))} aria-label="Sebelumnya"><Icon name="left" size={16} /></button>
-              <button onClick={() => setPer(shiftPeriod(per, 1))} aria-label="Berikutnya"><Icon name="right" size={16} /></button>
+              <button onClick={() => { setPage(1); setPer(shiftPeriod(per, -1)); }} aria-label="Sebelumnya"><Icon name="left" size={16} /></button>
+              <button onClick={() => { setPage(1); setPer(shiftPeriod(per, 1)); }} aria-label="Berikutnya"><Icon name="right" size={16} /></button>
             </>}
           </div>
         )}
         {(kind === 'kunjungan' || kind === 'pengawasan') && (
-          <form className="search sm" onSubmit={(e) => { e.preventDefault(); load(false); }}>
+          <form className="search sm" onSubmit={(e) => { e.preventDefault(); if (page === 1) load(1); else setPage(1); }}>
             <Icon name="search" size={16} /><input placeholder="NKS…" value={nksQ} onChange={(e) => setNksQ(e.target.value)} inputMode="numeric" />
           </form>
         )}
@@ -186,15 +192,18 @@ export default function Review() {
           })}
         </div>
       )}
-      {more && <Button variant="ghost" className="mt block" onClick={() => load(true)}>Muat lebih banyak</Button>}
+      {total > 0 && (
+        <Pager page={page} pages={Math.max(1, Math.ceil(total / size))} size={size} total={total}
+               setSize={(n) => { setPage(1); setSize(n); }} setPage={setPage} />
+      )}
 
       {zoom && <Lightbox path={zoom.file_path} onClose={() => setZoom(null)} caption={`${title(zoom)} · ${subline(zoom)}`} />}
 
       <Modal open={!!reject} title={`Tolak ${reject?.ids.length || ''} berkas`} onClose={() => setReject(null)}
-        footer={<>
-          <Button variant="ghost" onClick={() => setReject(null)}>Batal</Button>
-          <Button variant="danger" busy={busy} disabled={!reject?.note.trim()} onClick={() => decide(reject.ids, 'rejected', reject.note.trim())}>Tolak</Button>
-        </>}>
+             footer={<>
+               <Button variant="ghost" onClick={() => setReject(null)}>Batal</Button>
+               <Button variant="danger" busy={busy} disabled={!reject?.note.trim()} onClick={() => decide(reject.ids, 'rejected', reject.note.trim())}>Tolak</Button>
+             </>}>
         <p className="muted">Catatan ini dilihat petugas, lalu mereka mengunggah ulang.</p>
         <div className="reasons">{(REASONS[kind] || []).map((r) => <button key={r} type="button" onClick={() => setReject((x) => ({ ...x, note: r }))}>{r}</button>)}</div>
         <textarea rows={3} value={reject?.note || ''} onChange={(e) => setReject((x) => ({ ...x, note: e.target.value }))} placeholder="Tulis alasan penolakan…" autoFocus />

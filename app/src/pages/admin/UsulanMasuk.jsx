@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
 import { downloadCsv } from '../../lib/excel';
 import { fmtDateTime } from '../../lib/period';
-import { Page, Card, Button, Icon, Loading, Empty, Modal, useToast } from '../../components/ui';
+import { Page, Card, Button, Icon, Loading, Empty, Modal, useToast, usePaged, Pager } from '../../components/ui';
 
 // Admin: every usulan from the PMLs, filterable, exportable, deletable (spam/duplicates).
 export default function UsulanMasuk() {
@@ -22,6 +22,7 @@ export default function UsulanMasuk() {
   const list = useMemo(() => (rows || [])
     .filter((r) => jenis === 'all' || r.jenis === jenis)
     .filter((r) => !q || `${r.usulan} ${r.nama_komoditas} ${r.kelompok} ${r.nks} ${r.nama_pml}`.toLowerCase().includes(q.toLowerCase())), [rows, jenis, q]);
+  const pg = usePaged(list);
 
   function exportCsv() {
     downloadCsv(`usulan-komoditas-${new Date().toISOString().slice(0, 10)}.csv`, list.map((r) => ({
@@ -46,7 +47,7 @@ export default function UsulanMasuk() {
 
   return (
     <Page title="Usulan Komoditas" subtitle={rows ? `${rows.length} usulan dari PML` : ' '} wide
-      actions={<Button variant="ghost" icon="download" onClick={exportCsv} disabled={!list.length}>Unduh CSV</Button>}>
+          actions={<Button variant="ghost" icon="download" onClick={exportCsv} disabled={!list.length}>Unduh CSV</Button>}>
       <div className="toolbar">
         <div className="seg">{[['all', 'Semua'], ['komoditas_baru', 'Komoditas baru'], ['kualitas_baru', 'Kualitas baru']].map(([k, l]) =>
           <button key={k} className={jenis === k ? 'on' : ''} onClick={() => setJenis(k)}>{l}</button>)}</div>
@@ -58,7 +59,7 @@ export default function UsulanMasuk() {
             <table className="table">
               <thead><tr><th>Usulan</th><th>Kode</th><th>Jenis</th><th>Komoditas / Kelompok</th><th>NKS</th><th>PML</th><th>Waktu</th><th /></tr></thead>
               <tbody>
-                {list.map((r) => (
+                {pg.slice.map((r) => (
                   <tr key={r.id}>
                     <td><b>{r.usulan}</b></td>
                     <td><input className="cellin sm" defaultValue={r.kode_usulan || ''} placeholder="kode…" onBlur={(e) => saveKode(r, e.target.value)} /></td>
@@ -73,10 +74,11 @@ export default function UsulanMasuk() {
               </tbody>
             </table>
           </div>
+          <Pager {...pg} />
         </Card>
       )}
       <Modal open={!!del} title="Hapus usulan?" onClose={() => setDel(null)}
-        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Batal</Button><Button variant="danger" onClick={remove}>Hapus</Button></>}>
+             footer={<><Button variant="ghost" onClick={() => setDel(null)}>Batal</Button><Button variant="danger" onClick={remove}>Hapus</Button></>}>
         <p>“{del?.usulan}” dari {del?.nama_pml} akan dihapus.</p>
       </Modal>
     </Page>

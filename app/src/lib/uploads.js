@@ -12,7 +12,7 @@ const EVT = 'spkrt-queue';
 export const KIND_LABEL = {
   kunjungan: 'Pendataan', pengawasan: 'Pengawasan', surat_tugas: 'Surat Tugas',
   stnk: 'STNK', kendaraan: 'Foto Kendaraan', supervisi: 'Supervisi',
-  bl: 'BL', hr: 'HR',
+  bl: 'BL', hr: 'HR', pemutakhiran: 'Pemutakhiran',
 };
 
 const rid = () => (crypto.randomUUID?.() || Math.random().toString(36).slice(2)).replace(/-/g, '').slice(0, 10);
@@ -28,6 +28,7 @@ export function buildPath(uid, kind, meta, mime) {
   if (kind === 'surat_tugas') return `${uid}/surat_tugas/${ym}/${rid()}.${ext}`;
   if (kind === 'bl') return `${uid}/bl/${meta.year}-${pad2(meta.month)}/${meta.nks}_${meta.no_urut}_${rid()}.${ext}`;
   if (kind === 'hr') return `${uid}/hr/${meta.year}-TW${meta.part}/${meta.nks}_${meta.no_urut}_${rid()}.${ext}`;
+  if (kind === 'pemutakhiran') return `${uid}/pemutakhiran/${meta.year}-TW${meta.tw}/${meta.nks}_s${meta.slot}_${rid()}.${ext}`;
   return `${uid}/${kind}/${rid()}.${ext}`;
 }
 
@@ -37,6 +38,7 @@ function jobKey(kind, m) {
   if (kind === 'surat_tugas') return `st:${m.year}:${m.month}`;
   if (kind === 'bl') return `bl:${m.ruta_id}:${m.year}:${m.month}`;
   if (kind === 'hr') return `hr:${m.ruta_id}:${m.year}:${m.part}`;
+  if (kind === 'pemutakhiran') return `pm:${m.nks}:${m.year}:${m.tw}:${m.slot}`;
   return kind;
 }
 
@@ -78,7 +80,7 @@ export async function putRaw(path, blob, mime, upsert = true) {
 // ---------- one send attempt ----------
 async function sendJob(job) {
   await putFile(job.path, job.blob, job.mime);
-  const { data, error } = await supabase.rpc('submit_upload', job.args);
+  const { data, error } = await supabase.rpc(job.rpc || 'submit_upload', job.args);
   if (error) {
     if (!isNetErr(error)) await removeFiles([job.path]);
     throw error;
@@ -95,18 +97,19 @@ async function sendJob(job) {
  */
 export async function submitUpload({ uid, kind, blob, mime, meta = {} }) {
   const path = buildPath(uid, kind, meta, mime);
-  const job = {
-    id: rid(), uid, kind, path, blob, mime, label: meta.label || KIND_LABEL[kind], createdAt: Date.now(),
-    key: jobKey(kind, meta),
-    args: {
-      p_kind: kind, p_file_path: path,
-      p_ruta_id: meta.ruta_id ?? null,
-      p_year: meta.year ?? null, p_month: meta.month ?? null, p_part: meta.part ?? null,
-      p_lat: meta.lat ?? null, p_lng: meta.lng ?? null, p_acc: meta.acc ?? null,
-      p_taken_at: meta.taken_at ?? new Date().toISOString(), p_size: blob.size, p_mime: mime,
-      p_meta: meta.extra ?? null,
-    },
-  };
+  const base = { id: rid(), uid, kind, path, blob, mime, label: meta.label || KIND_LABEL[kind], createdAt: Date.now(), key: jobKey(kind, meta) };
+  const job = kind === 'pemutakhiran'
+    ? { ...base, rpc: 'submit_pemutakhiran', args: {
+        p_nks: meta.nks, p_year: meta.year, p_tw: meta.tw, p_slot: meta.slot, p_file_path: path,
+        p_lat: meta.lat ?? null, p_lng: meta.lng ?? null, p_acc: meta.acc ?? null,
+        p_taken_at: meta.taken_at ?? new Date().toISOString(), p_size: blob.size, p_mime: mime } }
+    : { ...base, args: {
+        p_kind: kind, p_file_path: path,
+        p_ruta_id: meta.ruta_id ?? null,
+        p_year: meta.year ?? null, p_month: meta.month ?? null, p_part: meta.part ?? null,
+        p_lat: meta.lat ?? null, p_lng: meta.lng ?? null, p_acc: meta.acc ?? null,
+        p_taken_at: meta.taken_at ?? new Date().toISOString(), p_size: blob.size, p_mime: mime,
+        p_meta: meta.extra ?? null } };
   if (!navigator.onLine) { await enqueue(job); return { queued: true }; }
   try {
     return { upload: await sendJob(job) };

@@ -4,7 +4,7 @@ import { supabase, errMsg } from '../../lib/supabase';
 import { readTableFind, pick, cell } from '../../lib/excel';
 import { ymNow, BULAN_FULL, fmtDate } from '../../lib/period';
 import { neto, loadTtd, saveTtd } from '../../lib/honorExport';
-import { Page, Card, Button, Icon, Loading, Empty, Modal, useToast } from '../../components/ui';
+import { Page, Card, Button, Icon, Loading, Empty, Modal, useToast, usePaged, Pager } from '../../components/ui';
 
 export const rp = (n) => `Rp ${Math.round(Number(n) || 0).toLocaleString('id-ID')}`;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -46,6 +46,7 @@ export default function Honor() {
   const byName = useMemo(() => new Map(people.map((p) => [normName(p.full_name), p])), [people]);
   const byId = useMemo(() => Object.fromEntries(people.map((p) => [p.id, p])), [people]);
   const petList = useMemo(() => (pet || []).filter((p) => !q || `${p.nama} ${p.jabatan} ${p.bank} ${p.korwil} ${p.asal_kec}`.toLowerCase().includes(q.toLowerCase())), [pet, q]);
+  const petPg = usePaged(petList);
 
   // ---------- kegiatan ----------
   function newKegiatan() {
@@ -156,7 +157,7 @@ export default function Honor() {
             <table className="table">
               <thead><tr><th>Nama</th><th>Jabatan</th><th>Asal</th><th>Bank</th><th>No. rekening</th><th>Korwil</th><th>Akun aplikasi</th></tr></thead>
               <tbody>
-                {petList.map((p) => (
+                {petPg.slice.map((p) => (
                   <tr key={p.id} className="click" onClick={() => setPform({ ...p })}>
                     <td><b>{p.nama}</b></td><td>{p.jabatan}</td>
                     <td>{[p.asal_kel, p.asal_kec].filter(Boolean).join(', ')}</td>
@@ -169,6 +170,7 @@ export default function Honor() {
               </tbody>
             </table>
           </div>
+          <Pager {...petPg} />
         </Card>
       )}
       <p className="hint">Nomor rekening hanya tersimpan di Supabase dan hanya bisa dibaca admin — tidak ada di repo GitHub.</p>

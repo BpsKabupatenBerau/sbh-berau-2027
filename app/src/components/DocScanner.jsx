@@ -12,7 +12,7 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
   const toast = useToast();
   const [pages, setPages] = useState([]);        // [{ blob, url, w, h }]
   const [edit, setEdit] = useState(null);        // { canvas, url, corners }
-  const [mode, setMode] = useState('doc');
+  const [mode, setMode] = useState('color');
   const [busy, setBusy] = useState('');
   const camRef = useRef(); const galRef = useRef();
 
@@ -83,7 +83,7 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
     setBusy('');
   }
   function move(i, d) {
-    setPages((p) => { const a = [...p]; const j = i + d; if (j < 0 || j >= a.length) return a;[a[i], a[j]] = [a[j], a[i]]; return a; });
+    setPages((p) => { const a = [...p]; const j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; return a; });
   }
   function del(i) { setPages((p) => { URL.revokeObjectURL(p[i].url); return p.filter((_, k) => k !== i); }); }
 
@@ -118,7 +118,7 @@ export default function DocScanner({ open, onClose, onDone, title = 'Scan dokume
       {edit ? (
         <>
           <CornerEditor url={edit.url} w={edit.canvas.width} h={edit.canvas.height} corners={edit.corners}
-            onChange={(c) => setEdit((e) => ({ ...e, corners: c }))} />
+                        onChange={(c) => setEdit((e) => ({ ...e, corners: c }))} />
           <div className="scan-tools">
             <button onClick={rotate}><Icon name="refresh" size={18} /> Putar</button>
             <button onClick={() => setEdit((e) => ({ ...e, corners: defaultCorners(e.canvas.width, e.canvas.height, 0) }))}><Icon name="grid" size={18} /> Penuh</button>

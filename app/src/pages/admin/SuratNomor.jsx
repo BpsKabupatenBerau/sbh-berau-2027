@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
 import { readTable, pick, cell, norm } from '../../lib/excel';
 import { BULAN_FULL, monthLabel } from '../../lib/period';
-import { Page, Card, Button, Chip, Icon, Loading, Empty, Modal, useToast } from '../../components/ui';
+import { Page, Card, Button, Chip, Icon, Loading, Empty, Modal, useToast, usePaged, Pager } from '../../components/ui';
 
 const ymNow = () => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() + 1 }; };
 const shiftYm = ({ year, month }, d) => { const x = new Date(year, month - 1 + d, 1); return { year: x.getFullYear(), month: x.getMonth() + 1 }; };
@@ -68,6 +68,7 @@ export default function SuratNomor() {
   const dirty = Object.keys(edit).length;
   const filled = (rows || []).filter((r) => r.no).length;
   const uploaded = (rows || []).filter((r) => r.up).length;
+  const pg = usePaged(list);
 
   async function saveAll() {
     setBusy(true);
@@ -95,10 +96,8 @@ export default function SuratNomor() {
     const next = { ...edit };
     targets.forEach((r, i) => {
       const n = String(start + i).padStart(width, '0');
-      next[r.id] = {
-        nomor: gen.pattern.replaceAll('{n}', n).replaceAll('{mm}', String(ym.month).padStart(2, '0')).replaceAll('{yyyy}', String(ym.year)),
-        tanggal: gen.tanggal || val(r, 'tanggal')
-      };
+      next[r.id] = { nomor: gen.pattern.replaceAll('{n}', n).replaceAll('{mm}', String(ym.month).padStart(2, '0')).replaceAll('{yyyy}', String(ym.year)),
+                     tanggal: gen.tanggal || val(r, 'tanggal') };
     });
     setEdit(next); setGen(null);
     toast(`${targets.length} nomor diisi — periksa lalu Simpan`, 'ok');
@@ -125,6 +124,15 @@ export default function SuratNomor() {
         else if (!nomor) error = 'Nomor kosong';
         return { p, tahun, bulan, nomor, tanggal, error, label: p ? p.full_name : u || n };
       });
+      // Flag duplicates by username + month (not nama): the 2nd+ row for the same petugas/month is marked, not merged.
+      const seen = new Map();
+      parsed.forEach((r) => {
+        if (r.error || !r.p) return;
+        const key = `${r.p.username}|${r.tahun}|${r.bulan}`;
+        const prev = seen.get(key);
+        if (prev) r.error = `Ganda — ${r.p.username} sudah ada di atas (nomor ${prev.nomor || '—'})`;
+        else seen.set(key, r);
+      });
       setImp({ file: f.name, rows: parsed });
     } catch (err) { toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
   }
@@ -139,14 +147,14 @@ export default function SuratNomor() {
 
   return (
     <Page title="Nomor Surat Tugas" subtitle={`${monthLabel(ym.year, ym.month)} · ${filled} bernomor · ${uploaded} sudah unggah`} wide
-      actions={<>
-        <div className="weekpick" style={{ margin: 0 }}>
-          <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, -1))} aria-label="Bulan sebelumnya"><Icon name="left" /></button>
-          <div className="weekpick-mid"><b>{monthLabel(ym.year, ym.month)}</b></div>
-          <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, 1))} aria-label="Bulan berikutnya"><Icon name="right" /></button>
-        </div>
-        <label className="btn btn-ghost"><Icon name="upload" size={18} /><span>Impor Excel</span><input type="file" accept=".xlsx,.csv" hidden onChange={onImport} /></label>
-      </>}>
+          actions={<>
+            <div className="weekpick" style={{ margin: 0 }}>
+              <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, -1))} aria-label="Bulan sebelumnya"><Icon name="left" /></button>
+              <div className="weekpick-mid"><b>{monthLabel(ym.year, ym.month)}</b></div>
+              <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, 1))} aria-label="Bulan berikutnya"><Icon name="right" /></button>
+            </div>
+            <label className="btn btn-ghost"><Icon name="upload" size={18} /><span>Impor Excel</span><input type="file" accept=".xlsx,.csv" hidden onChange={onImport} /></label>
+          </>}>
       <div className="toolbar">
         <div className="seg">{[['all', 'Semua'], ['ppl', 'PPL'], ['pml', 'PML']].map(([k, l]) => <button key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{l}</button>)}</div>
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama atau nomor…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -160,7 +168,7 @@ export default function SuratNomor() {
             <table className="table">
               <thead><tr><th>Nama</th><th>Peran</th><th style={{ width: '34%' }}>Nomor surat tugas</th><th>Tanggal</th><th>Unggahan</th><th>Di kantor</th></tr></thead>
               <tbody>
-                {list.map((r) => (
+                {pg.slice.map((r) => (
                   <tr key={r.id} className={edit[r.id] ? 'warn' : ''}>
                     <td><b>{r.full_name || r.username}</b><small className="block muted mono">{r.username}</small></td>
                     <td><span className={`role role-${r.role}`}>{r.role.toUpperCase()}</span></td>
@@ -176,6 +184,7 @@ export default function SuratNomor() {
               </tbody>
             </table>
           </div>
+          <Pager {...pg} />
         </Card>
       )}
 
@@ -189,7 +198,7 @@ export default function SuratNomor() {
       )}
 
       <Modal open={!!gen} title={`Isi nomor berurutan · ${monthLabel(ym.year, ym.month)}`} onClose={() => setGen(null)}
-        footer={<><Button variant="ghost" onClick={() => setGen(null)}>Batal</Button><Button onClick={runGen}>Isi {list.filter((r) => gen?.overwrite || !val(r, 'nomor')).length} baris</Button></>}>
+             footer={<><Button variant="ghost" onClick={() => setGen(null)}>Batal</Button><Button onClick={runGen}>Isi {list.filter((r) => gen?.overwrite || !val(r, 'nomor')).length} baris</Button></>}>
         {gen && (
           <div className="form">
             <label>Pola nomor <small className="muted">{'{n}'} = urutan, {'{mm}'} = bulan, {'{yyyy}'} = tahun</small>
@@ -205,8 +214,8 @@ export default function SuratNomor() {
       </Modal>
 
       <Modal open={!!imp} wide title={`Impor nomor — ${imp?.file || ''}`} onClose={() => !busy && setImp(null)}
-        footer={<><Button variant="ghost" onClick={() => setImp(null)}>Batal</Button>
-          <Button busy={busy} disabled={!imp?.rows.some((r) => !r.error)} onClick={runImport}>Simpan {imp?.rows.filter((r) => !r.error).length} nomor</Button></>}>
+             footer={<><Button variant="ghost" onClick={() => setImp(null)}>Batal</Button>
+               <Button busy={busy} disabled={!imp?.rows.some((r) => !r.error)} onClick={runImport}>Simpan {imp?.rows.filter((r) => !r.error).length} nomor</Button></>}>
         {imp && (
           <>
             <p className="muted">Kolom: <b>Username</b> (atau Nama), <b>Tahun</b>, <b>Bulan</b> (angka atau nama), <b>Nomor</b>, Tanggal (opsional). Nomor yang sudah ada akan diperbarui.</p>

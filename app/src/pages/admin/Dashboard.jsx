@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase, errMsg } from '../../lib/supabase';
-import { currentPeriod, shiftPeriod, cmpPeriod, periodTitle, periodRangeLabel, periodQuery } from '../../lib/period';
+import { currentPeriod, shiftPeriod, cmpPeriod, periodTitle, periodRangeLabel, periodQuery, TRIWULAN } from '../../lib/period';
 import { KIND_LABEL } from '../../lib/uploads';
-import { Page, Card, Loading, Empty, PeriodPicker, Progress, Icon, useToast } from '../../components/ui';
+import { Page, Card, Loading, Empty, PeriodPicker, Progress, Icon, useToast, usePaged, Pager } from '../../components/ui';
 
 const KINDS = ['kunjungan', 'pengawasan', 'surat_tugas', 'stnk', 'kendaraan'];
 const pendingCount = (kind) =>
@@ -43,6 +43,21 @@ export default function Dashboard() {
     .filter((r) => !q || `${r.nks} ${r.desa} ${r.kecamatan} ${r.ppl_name} ${r.pml_name}`.toLowerCase().includes(q.toLowerCase()));
   const move = (d) => { const n = shiftPeriod(per, d); if (cmpPeriod(n, now) <= 0) setPer(n); };
   const pct = k.total ? Math.round((k.up / k.total) * 100) : 0;
+  const pg = usePaged(list);
+
+  // Pemutakhiran panel (per triwulan)
+  const [twp, setTwp] = useState({ year: now.year, tw: Math.ceil(now.month / 3) });
+  const [pemRows, setPemRows] = useState(null);
+  useEffect(() => {
+    setPemRows(null);
+    supabase.rpc('pemutakhiran_progress', { p_year: twp.year, p_tw: twp.tw }).then(({ data, error }) => {
+      if (error) toast(errMsg(error), 'err');
+      setPemRows(data || []);
+    });
+  }, [twp.year, twp.tw]); // eslint-disable-line
+  const stepTw = (d) => { const t = twp.year * 4 + (twp.tw - 1) + d; setTwp({ year: Math.floor(t / 4), tw: (t % 4) + 1 }); };
+  const pemPg = usePaged(pemRows || []);
+  const pemDone = (pemRows || []).filter((r) => r.ppl_photos >= 2 && r.pml_photos >= 2).length;
 
   return (
     <Page title="Dashboard" subtitle={`${periodTitle(per)} · ${periodRangeLabel(per)}`} wide
@@ -68,7 +83,7 @@ export default function Dashboard() {
             <table className="table">
               <thead><tr><th>NKS</th><th>Desa / Kecamatan</th><th>PPL</th><th>PML</th><th style={{ width: '20%' }}>Pendataan</th><th style={{ width: '16%' }}>Pengawasan</th><th className="num">Ditolak</th></tr></thead>
               <tbody>
-                {list.map((r) => (
+                {pg.slice.map((r) => (
                   <tr key={r.nks} className="click" onClick={() => nav(`/nks/${r.nks}?${periodQuery(per)}`)}>
                     <td className="mono">{r.nks}</td>
                     <td>{r.desa}<small className="block muted">{r.kecamatan}</small></td>
@@ -83,6 +98,40 @@ export default function Dashboard() {
             </table>
           </div>
           {!list.length && <Empty title="Tidak ada yang cocok" />}
+          <Pager {...pg} />
+        </Card>
+      )}
+
+      <h2 className="sec">Pemutakhiran</h2>
+      <div className="toolbar">
+        <div className="weekpick monthpick" style={{ margin: 0 }}>
+          <button className="icon-btn soft" onClick={() => stepTw(-1)} aria-label="Triwulan sebelumnya"><Icon name="left" /></button>
+          <div className="weekpick-mid"><b>Triwulan {TRIWULAN[twp.tw - 1]} {twp.year}</b><span>Foto pemutakhiran PPL &amp; PML</span></div>
+          <button className="icon-btn soft" onClick={() => stepTw(1)} aria-label="Triwulan berikutnya"><Icon name="right" /></button>
+        </div>
+        {pemRows && <span className="muted">{pemDone}/{pemRows.length} NKS lengkap (PPL 2 &amp; PML 2)</span>}
+      </div>
+      {!pemRows ? <Loading /> : !pemRows.length ? <Empty icon="nav" title="Belum ada data pemutakhiran">Impor daftar Pemutakhiran di menu <b>Sampel</b>.</Empty> : (
+        <Card className="table-card">
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>NKS</th><th>Desa / Kecamatan</th><th>PPL</th><th>PML</th><th className="num">Titik</th><th className="num">Foto PPL</th><th className="num">Foto PML</th></tr></thead>
+              <tbody>
+                {pemPg.slice.map((r) => (
+                  <tr key={r.nks}>
+                    <td className="mono">{r.nks}</td>
+                    <td>{r.desa}<small className="block muted">{r.kecamatan}</small></td>
+                    <td>{r.ppl_name || <span className="muted">—</span>}</td>
+                    <td>{r.pml_name || <span className="muted">—</span>}</td>
+                    <td className="num">{r.points_geo}/{r.points}</td>
+                    <td className="num"><span className={r.ppl_photos >= 2 ? 't-ok' : r.ppl_photos ? 't-warn' : 't-err'}>{r.ppl_photos}/2</span></td>
+                    <td className="num"><span className={r.pml_photos >= 2 ? 't-ok' : r.pml_photos ? 't-warn' : 't-err'}>{r.pml_photos}/2</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pager {...pemPg} />
         </Card>
       )}
     </Page>

@@ -221,6 +221,45 @@ export function PeriodPicker({ value, onChange, max, min, label, range }) {
   );
 }
 
+/* ---------------- client-side pagination ---------------- */
+/** Slice a client-side array into pages with a page-size control. Resets to page 1 when the result set or size changes. */
+export function usePaged(items, initialSize = 25) {
+  const [size, setSize] = useState(initialSize);
+  const [page, setPage] = useState(1);
+  const arr = items || [];
+  const total = arr.length;
+  const pages = Math.max(1, Math.ceil(total / size));
+  const sig = `${total}|${size}`;
+  const ref = useRef(sig);
+  if (ref.current !== sig) { ref.current = sig; if (page !== 1) setPage(1); }
+  const cur = Math.min(page, pages);
+  const slice = arr.slice((cur - 1) * size, (cur - 1) * size + size);
+  return { slice, page: cur, pages, size, setSize, setPage, total };
+}
+
+export function Pager({ page, pages, size, setSize, setPage, total, sizes = [10, 25, 50, 100] }) {
+  if (!total) return null;
+  const from = (page - 1) * size + 1;
+  const to = Math.min(total, page * size);
+  return (
+    <div className="pager">
+      <span className="pager-info">{from}–{to} dari {total}</span>
+      <label className="pager-size">Tampil
+        <select value={size} onChange={(e) => setSize(Number(e.target.value))}>
+          {sizes.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </label>
+      <div className="pager-nav">
+        <button className="icon-btn soft" disabled={page <= 1} onClick={() => setPage(1)} aria-label="Halaman pertama">«</button>
+        <button className="icon-btn soft" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Sebelumnya"><Icon name="left" size={16} /></button>
+        <span className="pager-pg">{page} / {pages}</span>
+        <button className="icon-btn soft" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="Berikutnya"><Icon name="right" size={16} /></button>
+        <button className="icon-btn soft" disabled={page >= pages} onClick={() => setPage(pages)} aria-label="Halaman terakhir">»</button>
+      </div>
+    </div>
+  );
+}
+
 /** Month stepper used by office pages. value = { year, month } */
 export function MonthPicker({ value, onChange, label }) {
   const BULAN_FULL = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];

@@ -3,7 +3,7 @@ import { supabase, errMsg } from '../../lib/supabase';
 import { useAuth } from '../../lib/auth';
 import { putRaw, removeFiles, signedUrl } from '../../lib/uploads';
 import { fmtDateTime, ymNow, triwulanOf, TRIWULAN } from '../../lib/period';
-import { Page, Card, Button, Icon, Loading, Empty, Modal, useToast } from '../../components/ui';
+import { Page, Card, Button, Icon, Loading, Empty, Modal, useToast, usePaged, Pager } from '../../components/ui';
 
 /** "6405_00059_002_LAZUARDY MASRUR.pdf" -> { nks:'00059', nus:'002' } (lenient about separators). */
 export function parseRekapName(name) {
@@ -67,6 +67,7 @@ export default function RekapBL() {
     (rows || []).forEach((b) => { c.have++; if (!b.pml_checked) c.unchecked++; else c[b.pml_status] = (c[b.pml_status] || 0) + 1; });
     return c;
   }, [rows, ruta]);
+  const pg = usePaged(list);
 
   function onFiles(e) {
     const files = [...(e.target.files || [])]; e.target.value = '';
@@ -149,7 +150,7 @@ export default function RekapBL() {
             <table className="table">
               <thead><tr><th>NKS</th><th>No.</th><th>Nama KRT</th><th>Berkas</th><th>Pemeriksaan PML</th><th>Catatan</th><th /></tr></thead>
               <tbody>
-                {list.map(({ r, b }) => (
+                {pg.slice.map(({ r, b }) => (
                   <tr key={r.id} className={b?.pml_status === 'masalah' ? 'bad' : ''}>
                     <td className="mono">{r.nks}<small className="block muted">{desa[r.nks]}</small></td>
                     <td className="mono">{r.no_urut}</td>
@@ -164,6 +165,7 @@ export default function RekapBL() {
               </tbody>
             </table>
           </div>
+          <Pager {...pg} />
         </Card>
       )}
 
