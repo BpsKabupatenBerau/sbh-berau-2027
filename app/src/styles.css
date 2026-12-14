@@ -369,6 +369,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .cmp-pdf-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .cmp-pdf-wrap iframe { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 8px; background: #fff; }
 .cmp-open { color: #cdd7e1; text-align: center; font-size: 12.5px; }
+.notif { position: relative; padding-right: 36px; }
+.notif-x { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: inline-flex; background: transparent; border: 0; color: inherit; cursor: pointer; opacity: .55; padding: 4px; }
+.notif-x:hover { opacity: 1; }
 @media (max-width: 640px) { .cmp-grid { grid-template-columns: 1fr; overflow-y: auto; } .cmp-img { min-height: 40vh; } }
 
 /* ---------------- login ---------------- */

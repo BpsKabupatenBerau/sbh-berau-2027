@@ -12,6 +12,7 @@ export const NAV = {
     { to: '/', icon: 'home', label: 'Beranda', end: true },
     { to: '/updating', icon: 'nav', label: 'Pemutakhiran', phase: 'pemutakhiran' },
     { to: '/pendataan', icon: 'check', label: 'Pendataan', phase: 'pendataan' },
+    { to: '/transportasi', icon: 'coins', label: 'Transportasi' },
     { to: '/status', icon: 'clock', label: 'Status' },
     { to: '/materi', icon: 'file', label: 'Materi' },
     { to: '/akun', icon: 'user', label: 'Akun' },
@@ -24,6 +25,7 @@ export const NAV = {
     { to: '/hr', icon: 'inbox', label: 'HR', phase: 'pendataan' },
     { to: '/usulan', icon: 'send', label: 'Usulan' },
     { to: '/rekap-bl', icon: 'layers', label: 'Rekap BL' },
+    { to: '/transportasi', icon: 'coins', label: 'Transportasi' },
     { to: '/materi', icon: 'file', label: 'Materi' },
     { to: '/akun', icon: 'user', label: 'Akun' },
   ],
@@ -111,6 +113,39 @@ function QueueBanner() {
   );
 }
 
+/** Coalesced in-app notifications: korlap (files to review) and PPL/PML (files reviewed). Polls every 45s. */
+function NotifBanner() {
+  const { uid, profile } = useAuth();
+  const nav = useNavigate();
+  const [notifs, setNotifs] = useState([]);
+  const load = useCallback(async () => {
+    if (!uid) return;
+    const { data } = await supabase.from('notifications').select('*').eq('user_id', uid).eq('seen', false).order('updated_at', { ascending: false });
+    setNotifs(data || []);
+  }, [uid]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 45000);
+    const online = () => load();
+    window.addEventListener('online', online);
+    return () => { clearInterval(t); window.removeEventListener('online', online); };
+  }, [load]);
+
+  const dismiss = (n) => { setNotifs((x) => x.filter((m) => m.id !== n.id)); supabase.from('notifications').update({ seen: true }).eq('id', n.id).then(() => {}); };
+  const open = (n) => { dismiss(n); nav(n.kind === 'review_due' ? '/verifikasi' : (profile.role === 'ppl' ? '/status' : '/')); };
+
+  return notifs.map((n) => (
+    <div key={n.id} className="alert alert-info click notif" onClick={() => open(n)}>
+      <Icon name={n.kind === 'review_due' ? 'shield' : 'clock'} />
+      <span>{n.kind === 'review_due'
+        ? <><b>{n.count} berkas baru</b> menunggu diverifikasi. Ketuk untuk membuka Verifikasi.</>
+        : <><b>{n.count} berkas Anda</b> telah diverifikasi{n.rejected ? ` (${n.rejected} ditolak)` : ''}. Ketuk untuk melihat.</>}
+      </span>
+      <button className="notif-x" aria-label="Tutup" onClick={(e) => { e.stopPropagation(); dismiss(n); }}><Icon name="x" size={16} /></button>
+    </div>
+  ));
+}
+
 export default function Shell({ children }) {
   const { profile } = useAuth();
   const nav = useNavigate();
@@ -173,6 +208,7 @@ export default function Shell({ children }) {
 
       <main className="main">
         <QueueBanner />
+        <NotifBanner />
         {sampleChanged && (
           <div className="alert alert-info click" onClick={() => window.location.reload()}>
             <Icon name="refresh" /><span><b>Daftar sampel diperbarui.</b> Ketuk untuk muat ulang.</span>
