@@ -46,6 +46,7 @@ export default function Review() {
   const [maps, setMaps] = useState({ people: {}, ruta: {} });
   const [sel, setSel] = useState(new Set());
   const [zoom, setZoom] = useState(null);
+  const [compare, setCompare] = useState(null);
   const [reject, setReject] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -199,7 +200,9 @@ export default function Review() {
           <div className="review-grid pairgrid">
             {pairPg.slice.map((p) => (
               <Card key={p.uid} className="rcard pair-card">
-                <div className="rbody"><div className="rtitle"><b>{who(p.uid)} · {role(p.uid)}</b></div></div>
+                <div className="rbody"><div className="rtitle"><b>{who(p.uid)} · {role(p.uid)}</b>
+                  {(p.stnk || p.kendaraan) && <button type="button" className="cmp-btn" onClick={() => setCompare(p)}><Icon name="search" size={14} /> Bandingkan</button>}
+                </div></div>
                 <div className="pair-imgs">
                   {[['stnk', 'STNK'], ['kendaraan', 'Kendaraan']].map(([kk, lab]) => {
                     const u = p[kk];
@@ -268,6 +271,25 @@ export default function Review() {
       ))}
 
       {zoom && <Lightbox path={zoom.file_path} onClose={() => setZoom(null)} caption={`${title(zoom)} · ${subline(zoom)}`} />}
+
+      {compare && (
+        <div className="cmp" onClick={() => setCompare(null)}>
+          <button className="icon-btn lb-close" aria-label="Tutup" onClick={() => setCompare(null)}><Icon name="x" /></button>
+          <div className="cmp-head">{who(compare.uid)} · {role(compare.uid)}</div>
+          <div className="cmp-grid" onClick={(e) => e.stopPropagation()}>
+            {[['stnk', 'STNK'], ['kendaraan', 'Foto Kendaraan']].map(([kk, lab]) => {
+              const u = compare[kk];
+              return (
+                <figure key={kk} className="cmp-fig">
+                  <figcaption>{lab}{u && <Chip status={u.status} />}</figcaption>
+                  {u ? <SignedImg path={u.file_path} className="cmp-img" /> : <div className="pair-missing">Belum diunggah</div>}
+                  {u && (u.meta?.nomor_polisi || u.meta?.jenis) && <small className="cmp-meta">{[u.meta.nomor_polisi, u.meta.jenis].filter(Boolean).join(' · ')}</small>}
+                </figure>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <Modal open={!!reject} title={`Tolak ${reject?.ids.length || ''} berkas`} onClose={() => setReject(null)}
              footer={<>
