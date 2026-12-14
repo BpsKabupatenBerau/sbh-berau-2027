@@ -92,7 +92,8 @@ function PemPhotos({ nks, uid, year, tw, ups, onDone, toast }) {
 }
 
 function PemSlot({ nks, uid, year, tw, slot, up, onDone, toast }) {
-  const ref = useRef();
+  const camRef = useRef();
+  const galRef = useRef();
   const [busy, setBusy] = useState(false);
   const locked = up?.status === 'approved';
 
@@ -118,23 +119,32 @@ function PemSlot({ nks, uid, year, tw, slot, up, onDone, toast }) {
   return (
     <div style={{ flex: 1, minWidth: 0 }}>
       {up ? (
-        <div style={{ position: 'relative' }} onClick={() => !locked && !busy && ref.current?.click()}>
+        <div style={{ position: 'relative' }}>
           <SignedImg path={up.file_path} className="pemslot-img" />
           <span style={{ position: 'absolute', left: 6, bottom: 6 }}><Chip status={up.status} /></span>
         </div>
       ) : (
-        <button type="button" className="drop pemslot-add" disabled={busy} onClick={() => ref.current?.click()}>
-          {busy ? <Spinner small /> : <Icon name="camera" size={26} />}<b>Foto {slot}</b>
-        </button>
+        <div className="drop pemslot-add">
+          {busy ? <Spinner small /> : (<>
+            <b>Foto {slot}</b>
+            <div className="pemslot-pick">
+              <button type="button" onClick={() => camRef.current.click()}><Icon name="camera" size={16} /> Kamera</button>
+              <button type="button" onClick={() => galRef.current.click()}><Icon name="upload" size={16} /> Galeri</button>
+            </div>
+          </>)}
+        </div>
       )}
       {up && (
         <div className="pemslot-meta">
           <small className="muted">🕒 {fmtDateTime(up.taken_at)}</small>
-          {!locked && <button className="linkish" disabled={busy} onClick={() => ref.current?.click()}>{busy ? 'Mengunggah…' : 'Ganti foto'}</button>}
+          {!locked && (busy ? <small className="muted">Mengunggah…</small> : (
+            <span className="pemslot-redo">Ganti: <button className="linkish" onClick={() => camRef.current.click()}>Kamera</button> · <button className="linkish" onClick={() => galRef.current.click()}>Galeri</button></span>
+          ))}
           {up.status === 'rejected' && up.review_note && <small className="t-err">“{up.review_note}”</small>}
         </div>
       )}
-      <input ref={ref} type="file" accept="image/*" hidden onChange={onFile} />
+      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+      <input ref={galRef} type="file" accept="image/*" hidden onChange={onFile} />
     </div>
   );
 }
