@@ -12,6 +12,7 @@ const A = {
   desa: ['desa', 'kelurahan', 'kelurahani', 'desakelurahan', 'namadesa'],
   sls: ['sls', 'slsi'],
   sub: ['sub', 'subi', 'subsls'],
+  korlap_user: ['usernamekorlap'], korlap_name: ['namakorlap', 'korlap', 'koordinator'],
   pml_user: ['usernamepml'], pml_name: ['namapml', 'pml'],
   ppl_user: ['usernameppl'], ppl_name: ['namappl', 'ppl'],
   no_urut: ['nourut', 'nourutsampel', 'nus', 'noruta', 'nomorurut', 'nosampel', 'nourutruta'],
@@ -21,7 +22,7 @@ const A = {
   lng: ['longitude', 'long', 'lng', 'bujur'],
   code: ['codeidentity', 'kode', 'kodesampel', 'idbs', 'nobgs', 'nobangunan', 'segmen'],
 };
-const EMPTY_NKS = { nks: '', kode_kec: '', kecamatan: '', kode_desa: '', desa: '', sls: '', sub: '', pml_id: '', ppl_id: '' };
+const EMPTY_NKS = { nks: '', kode_kec: '', kecamatan: '', kode_desa: '', desa: '', sls: '', sub: '', korlap_id: '', pml_id: '', ppl_id: '' };
 
 /** Parse a decimal coordinate; accepts comma decimals; empty/garbage -> null. */
 const numOrNull = (v) => {
@@ -94,13 +95,13 @@ export default function Samples() {
   const name = (id) => { const p = people.find((x) => x.id === id); return p ? p.full_name || p.username : ''; };
   const byRole = (r) => people.filter((p) => p.role === r && p.active);
   const list = useMemo(() => (nks || []).filter((n) => !q ||
-    `${n.nks} ${n.kecamatan} ${n.desa} ${name(n.pml_id)} ${name(n.ppl_id)}`.toLowerCase().includes(q.toLowerCase())), [nks, q, people]); // eslint-disable-line
+    `${n.nks} ${n.kecamatan} ${n.desa} ${name(n.korlap_id)} ${name(n.pml_id)} ${name(n.ppl_id)}`.toLowerCase().includes(q.toLowerCase())), [nks, q, people]); // eslint-disable-line
   const totalRuta = Object.values(rutaCount).reduce((a, b) => a + b, 0);
   const pg = usePaged(list);
 
   /* ---------- NKS add / edit ---------- */
   async function saveNks() {
-    const row = { ...edit, nks: padCode(edit.nks, 5), pml_id: edit.pml_id || null, ppl_id: edit.ppl_id || null };
+    const row = { ...edit, nks: padCode(edit.nks, 5), korlap_id: edit.korlap_id || null, pml_id: edit.pml_id || null, ppl_id: edit.ppl_id || null };
     delete row.created_at; delete row.isNew;
     if (!/^\d{5}$/.test(row.nks)) return toast('NKS harus 5 digit', 'err');
     setBusy(true);
@@ -175,15 +176,16 @@ export default function Samples() {
       let parsed;
       if (type === 'nks') {
         parsed = rows.map((r) => {
+          const korlap = resolvePerson(r, A.korlap_user, A.korlap_name, 'korlap');
           const pml = resolvePerson(r, A.pml_user, A.pml_name, 'pml');
           const ppl = resolvePerson(r, A.ppl_user, A.ppl_name, 'ppl');
           const row = {
             nks: padCode(pick(r, A.nks), 5), kode_kec: padCode(pick(r, A.kode_kec), 3), kecamatan: cell(pick(r, A.kecamatan)),
             kode_desa: padCode(pick(r, A.kode_desa), 3), desa: cell(pick(r, A.desa)),
-            sls: padCode(pick(r, A.sls), 4), sub: padCode(pick(r, A.sub), 2), pml_id: pml.id, ppl_id: ppl.id,
+            sls: padCode(pick(r, A.sls), 4), sub: padCode(pick(r, A.sub), 2), korlap_id: korlap.id, pml_id: pml.id, ppl_id: ppl.id,
           };
-          return { row, error: /^\d{5}$/.test(row.nks) ? '' : 'NKS harus 5 digit', warn: [pml.warn, ppl.warn].filter(Boolean).join('; '),
-                   show: [row.nks, row.desa, row.sls, row.sub, name(pml.id) || '—', name(ppl.id) || '—'] };
+          return { row, error: /^\d{5}$/.test(row.nks) ? '' : 'NKS harus 5 digit', warn: [korlap.warn, pml.warn, ppl.warn].filter(Boolean).join('; '),
+                   show: [row.nks, row.desa, row.sls, row.sub, name(korlap.id) || '—', name(pml.id) || '—', name(ppl.id) || '—'] };
         });
       } else {
         if (!hasAny(headers, A.no_urut)) return toast('Kolom No Urut tidak ditemukan', 'err');
@@ -278,7 +280,7 @@ export default function Samples() {
         <Card className="table-card">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>NKS</th><th>Kecamatan</th><th>Desa</th><th>SLS/Sub</th><th>PML</th><th>PPL</th><th className="num">Pemutakhiran</th><th className="num">Pendataan</th><th /></tr></thead>
+              <thead><tr><th>NKS</th><th>Kecamatan</th><th>Desa</th><th>SLS/Sub</th><th>Korlap</th><th>PML</th><th>PPL</th><th className="num">Pemutakhiran</th><th className="num">Pendataan</th><th /></tr></thead>
               <tbody>
                 {pg.slice.map((n) => (
                   <tr key={n.nks}>
@@ -286,6 +288,7 @@ export default function Samples() {
                     <td>{n.kecamatan}</td>
                     <td>{n.desa}</td>
                     <td className="mono">{n.sls}{n.sub ? `/${n.sub}` : ''}</td>
+                    <td>{name(n.korlap_id) || <span className="muted">—</span>}</td>
                     <td>{name(n.pml_id) || <span className="t-warn">belum</span>}</td>
                     <td>{name(n.ppl_id) || <span className="t-warn">belum</span>}</td>
                     <td className="num"><button className="linkish" onClick={() => setRutaOf(n)}>{updCount[n.nks] || 0}</button></td>
@@ -316,6 +319,8 @@ export default function Samples() {
             <label>Kecamatan<input value={edit.kecamatan || ''} onChange={(e) => setEdit((x) => ({ ...x, kecamatan: e.target.value }))} /></label>
             <label>Kode Desa<input value={edit.kode_desa || ''} onChange={(e) => setEdit((x) => ({ ...x, kode_desa: e.target.value }))} /></label>
             <label>Desa/Kelurahan<input value={edit.desa || ''} onChange={(e) => setEdit((x) => ({ ...x, desa: e.target.value }))} /></label>
+            <label>Korlap<select value={edit.korlap_id || ''} onChange={(e) => setEdit((x) => ({ ...x, korlap_id: e.target.value }))}>
+              <option value="">— belum —</option>{byRole('korlap').map((p) => <option key={p.id} value={p.id}>{p.full_name || p.username}</option>)}</select></label>
             <label>PML<select value={edit.pml_id} onChange={(e) => setEdit((x) => ({ ...x, pml_id: e.target.value }))}>
               <option value="">— belum —</option>{byRole('pml').map((p) => <option key={p.id} value={p.id}>{p.full_name || p.username}</option>)}</select></label>
             <label>PPL<select value={edit.ppl_id} onChange={(e) => setEdit((x) => ({ ...x, ppl_id: e.target.value }))}>
@@ -344,7 +349,7 @@ export default function Samples() {
             )}
             <div className="table-wrap tall">
               <table className="table compact">
-                <thead><tr>{(imp.type === 'nks' ? ['NKS', 'Desa', 'SLS', 'Sub', 'PML', 'PPL'] : ['NKS', 'No Urut', 'Nama KRT', 'Alamat', 'Titik']).map((h) => <th key={h}>{h}</th>)}<th>Cek</th></tr></thead>
+                <thead><tr>{(imp.type === 'nks' ? ['NKS', 'Desa', 'SLS', 'Sub', 'Korlap', 'PML', 'PPL'] : ['NKS', 'No Urut', 'Nama KRT', 'Alamat', 'Titik']).map((h) => <th key={h}>{h}</th>)}<th>Cek</th></tr></thead>
                 <tbody>
                   {imp.rows.map((r, i) => (
                     <tr key={i} className={r.error ? 'bad' : r.warn ? 'warn' : ''}>
