@@ -45,7 +45,7 @@ export default function Honor() {
 
   const byName = useMemo(() => new Map(people.map((p) => [normName(p.full_name), p])), [people]);
   const byId = useMemo(() => Object.fromEntries(people.map((p) => [p.id, p])), [people]);
-  const petList = useMemo(() => (pet || []).filter((p) => !q || `${p.nama} ${p.jabatan} ${p.bank} ${p.korwil} ${p.asal_kec}`.toLowerCase().includes(q.toLowerCase())), [pet, q]);
+  const petList = useMemo(() => (pet || []).filter((p) => !q || `${p.nama} ${p.jabatan} ${p.bank}`.toLowerCase().includes(q.toLowerCase())), [pet, q]);
   const petPg = usePaged(petList);
 
   // ---------- kegiatan ----------
@@ -55,14 +55,14 @@ export default function Honor() {
     const now = ymNow();
     setForm({
       ...Object.fromEntries(HEADER_KEYS.map((k) => [k, ttd[k] ?? last[k] ?? (k === 'tempat' ? 'Tanjung Redeb' : '')])),
-      tahun: now.year, bulan: now.month, jabatan: 'PPL', honor_ob: last.honor_ob || '',
+      tahun: now.year, bulan: now.month, jabatan: 'PPL', honor_ob: last.honor_ob || '', jenis_pembayaran: 'ob',
       judul: `HONOR PETUGAS PENDATAAN SPKRT BULAN ${BULAN_FULL[now.month - 1].toUpperCase()} ${now.year}`,
       bulan_label: BULAN_FULL[now.month - 1].toUpperCase(), tanggal: '',
     });
   }
   async function saveKegiatan() {
     setBusy(true);
-    const row = { ...form, honor_ob: Number(form.honor_ob) || 0, tahun: Number(form.tahun) || null, bulan: Number(form.bulan) || null, tanggal: form.tanggal || null, jabatan: form.jabatan || null };
+    const row = { ...form, honor_ob: Number(form.honor_ob) || 0, tahun: Number(form.tahun) || null, bulan: Number(form.bulan) || null, tanggal: form.tanggal || null, jabatan: form.jabatan || null, jenis_pembayaran: form.jenis_pembayaran || 'ob' };
     const { data, error } = await supabase.from('honor_kegiatan').insert(row).select().single();
     setBusy(false);
     if (error) return toast(errMsg(error), 'err');
@@ -73,8 +73,8 @@ export default function Honor() {
   // ---------- petugas database ----------
   async function savePetugas() {
     setBusy(true);
-    const row = { nama: pform.nama.trim(), jabatan: pform.jabatan || null, asal_kel: pform.asal_kel || null, asal_kec: pform.asal_kec || null,
-                  bank: pform.bank || null, norek: String(pform.norek || '').replace(/\s+/g, '') || null, korwil: pform.korwil || null,
+    const row = { nama: pform.nama.trim(), jabatan: pform.jabatan || null,
+                  bank: pform.bank || null, norek: String(pform.norek || '').replace(/\s+/g, '') || null,
                   user_id: pform.user_id || null, updated_at: new Date().toISOString() };
     const { error } = pform.id ? await supabase.from('honor_petugas').update(row).eq('id', pform.id) : await supabase.from('honor_petugas').insert(row);
     setBusy(false);
@@ -155,15 +155,13 @@ export default function Honor() {
         <Card className="table-card">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Nama</th><th>Jabatan</th><th>Asal</th><th>Bank</th><th>No. rekening</th><th>Korwil</th><th>Akun aplikasi</th></tr></thead>
+              <thead><tr><th>Nama</th><th>Jabatan</th><th>Bank</th><th>No. rekening</th><th>Akun aplikasi</th></tr></thead>
               <tbody>
                 {petPg.slice.map((p) => (
                   <tr key={p.id} className="click" onClick={() => setPform({ ...p })}>
                     <td><b>{p.nama}</b></td><td>{p.jabatan}</td>
-                    <td>{[p.asal_kel, p.asal_kec].filter(Boolean).join(', ')}</td>
                     <td>{p.bank || <span className="t-err">kosong</span>}</td>
                     <td className="mono">{show ? p.norek : maskRek(p.norek)}</td>
-                    <td>{p.korwil}</td>
                     <td>{p.user_id ? <span className="mono">{byId[p.user_id]?.username}</span> : <span className="muted">—</span>}</td>
                   </tr>
                 ))}
@@ -186,7 +184,12 @@ export default function Honor() {
               <label>Petugas
                 <select value={form.jabatan} onChange={(e) => setForm((f) => ({ ...f, jabatan: e.target.value }))}>
                   <option value="PPL">PPL</option><option value="PML">PML</option><option value="">Semua</option></select></label>
-              {F('honor_ob', 'Honor per OB (Rp)', { inputMode: 'numeric' })}
+              <label>Jenis pembayaran
+                <select value={form.jenis_pembayaran} onChange={(e) => setForm((f) => ({ ...f, jenis_pembayaran: e.target.value }))}>
+                  <option value="ob">OB — nilai rata untuk semua</option>
+                  <option value="dokumen">Dokumen — nilai × jumlah dokumen</option>
+                  <option value="ok">OK — nilai × volume (dengan asal)</option></select></label>
+              {F('honor_ob', 'Nilai satuan (Rp) — per OB/dok/OK', { inputMode: 'numeric' })}
               <label>Bulan kerja <small className="muted">(untuk saran kelayakan)</small>
                 <select value={form.bulan} onChange={(e) => setForm((f) => ({ ...f, bulan: e.target.value }))}>
                   {BULAN_FULL.map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
@@ -209,14 +212,14 @@ export default function Honor() {
                <Button busy={busy} disabled={!pform?.nama?.trim()} onClick={savePetugas}>Simpan</Button></div>}>
         {pform && (
           <div className="form grid2">
-            {[['nama', 'Nama'], ['jabatan', 'Jabatan'], ['asal_kel', 'Asal kel/kampung'], ['asal_kec', 'Asal kecamatan'], ['bank', 'Bank'], ['norek', 'No. rekening'], ['korwil', 'Korwil']].map(([k, l]) => (
-              <label key={k}>{l}<input value={pform[k] || ''} inputMode={k === 'norek' ? 'numeric' : undefined} onChange={(e) => setPform((f) => ({ ...f, [k]: e.target.value }))} /></label>
-            ))}
-            <label>Akun aplikasi
-              <select value={pform.user_id || ''} onChange={(e) => setPform((f) => ({ ...f, user_id: e.target.value }))}>
+            <label className="span2">Akun aplikasi <small className="muted">(mengisi nama &amp; jabatan)</small>
+              <select value={pform.user_id || ''} onChange={(e) => { const u = byId[e.target.value]; setPform((f) => ({ ...f, user_id: e.target.value || null, nama: u ? (u.full_name || f.nama) : f.nama, jabatan: u ? (u.role === 'pml' ? 'PML' : u.role === 'ppl' ? 'PPL' : f.jabatan) : f.jabatan })); }}>
                 <option value="">— tidak terhubung —</option>
                 {people.filter((p) => p.role === 'ppl' || p.role === 'pml').map((p) => <option key={p.id} value={p.id}>{p.full_name} ({p.username})</option>)}
               </select></label>
+            {[['nama', 'Nama'], ['jabatan', 'Jabatan'], ['bank', 'Bank'], ['norek', 'No. rekening']].map(([k, l]) => (
+              <label key={k}>{l}<input value={pform[k] || ''} inputMode={k === 'norek' ? 'numeric' : undefined} onChange={(e) => setPform((f) => ({ ...f, [k]: e.target.value }))} /></label>
+            ))}
           </div>
         )}
       </Modal>

@@ -11,6 +11,7 @@ import PplHome from './pages/ppl/Home';
 import Status from './pages/ppl/Status';
 import RutaList from './pages/field/RutaList';
 import Updating from './pages/field/Updating';
+import Transportasi from './pages/field/Transportasi';
 import Capture from './pages/field/Capture';
 import SuratTugas from './pages/field/SuratTugas';
 import Kendaraan from './pages/field/Kendaraan';
@@ -24,6 +25,7 @@ const PmlUsulan = lazy(() => import('./pages/pml/Usulan'));
 const RutaDocs = lazy(() => import('./pages/pml/RutaDocs'));
 const Dashboard = lazy(() => import('./pages/admin/Dashboard'));
 const Review = lazy(() => import('./pages/admin/Review'));
+const Rekap = lazy(() => import('./pages/admin/Rekap'));
 const Samples = lazy(() => import('./pages/admin/Samples'));
 const Users = lazy(() => import('./pages/admin/Users'));
 const SuratNomor = lazy(() => import('./pages/admin/SuratNomor'));
@@ -45,6 +47,7 @@ const ROUTES = {
       <Route path="/" element={<PplHome />} />
       <Route path="/updating" element={<Updating />} />
       <Route path="/pendataan" element={<RutaList kind="kunjungan" />} />
+      <Route path="/transportasi" element={<Transportasi />} />
       <Route path="/pendataan/:id" element={<Capture kind="kunjungan" />} />
       <Route path="/status" element={<Status />} />
       <Route path="/surat-tugas" element={<SuratTugas />} />
@@ -57,6 +60,7 @@ const ROUTES = {
       <Route path="/" element={<PmlHome />} />
       <Route path="/updating" element={<Updating />} />
       <Route path="/pengawasan" element={<RutaList kind="pengawasan" />} />
+      <Route path="/transportasi" element={<Transportasi />} />
       <Route path="/pengawasan/:id" element={<Capture kind="pengawasan" />} />
       <Route path="/nks/:nks" element={<NksDetail />} />
       <Route path="/usulan" element={<PmlUsulan />} />
@@ -73,6 +77,7 @@ const ROUTES = {
       <Route path="/" element={<Dashboard />} />
       <Route path="/nks/:nks" element={<NksDetail />} />
       <Route path="/verifikasi" element={<Review />} />
+      <Route path="/rekap" element={<Rekap />} />
       <Route path="/sampel" element={<Samples />} />
       <Route path="/fase" element={<Fase />} />
       <Route path="/pengguna" element={<Users />} />
@@ -100,6 +105,7 @@ const ROUTES = {
       <Route path="/" element={<Dashboard />} />
       <Route path="/nks/:nks" element={<NksDetail />} />
       <Route path="/verifikasi" element={<Review />} />
+      <Route path="/rekap" element={<Rekap />} />
       <Route path="/sampel" element={<Samples />} />
       <Route path="/fase" element={<Fase />} />
       <Route path="/pengguna" element={<Users />} />

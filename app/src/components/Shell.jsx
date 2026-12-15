@@ -36,6 +36,7 @@ export const NAV = {
   korlap: [
     { to: '/', icon: 'grid', label: 'Dashboard', end: true, sec: 'Lapangan' },
     { to: '/verifikasi', icon: 'shield', label: 'Verifikasi' },
+    { to: '/rekap', icon: 'inbox', label: 'Rekap Setoran' },
     { to: '/sampel', icon: 'map', label: 'Sampel' },
     { to: '/fase', icon: 'clock', label: 'Fase Bulan' },
     { to: '/pengguna', icon: 'users', label: 'Pengguna' },
@@ -49,6 +50,7 @@ export const NAV = {
   admin: [
     { to: '/', icon: 'grid', label: 'Dashboard', end: true, sec: 'Lapangan' },
     { to: '/verifikasi', icon: 'shield', label: 'Verifikasi' },
+    { to: '/rekap', icon: 'inbox', label: 'Rekap Setoran' },
     { to: '/sampel', icon: 'map', label: 'Sampel' },
     { to: '/fase', icon: 'clock', label: 'Fase Bulan' },
     { to: '/pengguna', icon: 'users', label: 'Pengguna' },

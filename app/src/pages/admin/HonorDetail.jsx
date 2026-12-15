@@ -10,10 +10,8 @@ const HEAD = [['judul', 'Judul'], ['sk', 'Baris SK'], ['program', 'PROGRAM'], ['
   ['akun', 'AKUN'], ['bulan_label', 'BULAN (teks)'], ['tempat', 'Tempat'], ['tanggal', 'Tanggal tanda tangan'], ['bendahara_nama', 'Bendahara'], ['bendahara_nip', 'NIP Bendahara'],
   ['ppk_nama', 'PPK'], ['ppk_nip', 'NIP PPK']];
 
-/**
- * Suggest who can be paid: for a linked PPL, every ruta photographed in all 3 periods of the month and approved,
- * plus the month's surat tugas approved. For a PML, pengawasan of every ruta approved + surat tugas approved.
- */
+const JENIS_LABEL = { ob: 'OB (nilai rata)', dokumen: 'Dokumen', ok: 'OK' };
+
 async function suggest(k, items, petugas) {
   if (!k.tahun || !k.bulan) return {};
   const uids = items.map((it) => petugas[it.petugas_id]?.user_id).filter(Boolean);
@@ -59,7 +57,6 @@ export default function HonorDetail() {
   const [items, setItems] = useState(null);
   const [petugas, setPetugas] = useState({});
   const [people, setPeople] = useState({});
-  const [nksList, setNksList] = useState([]);
   const [head, setHead] = useState(null);
   const [add, setAdd] = useState(null);
   const [exp, setExp] = useState(null);
@@ -70,23 +67,27 @@ export default function HonorDetail() {
   const [delK, setDelK] = useState(false);
 
   async function load() {
-    const [a, b, c, d, e] = await Promise.all([
+    const [a, b, c, d] = await Promise.all([
       supabase.from('honor_kegiatan').select('*').eq('id', id).single(),
       supabase.from('honor_item').select('*').eq('kegiatan_id', id).order('urut').order('id'),
       supabase.from('honor_petugas').select('*').order('nama'),
       supabase.from('profiles').select('id, full_name, username, role'),
-      supabase.from('nks').select('nks, ppl_id, pml_id'),
     ]);
     if (a.error) { toast(errMsg(a.error), 'err'); return; }
     setK(a.data); setItems(b.data || []);
     setPetugas(Object.fromEntries((c.data || []).map((p) => [p.id, p])));
     setPeople(Object.fromEntries((d.data || []).map((p) => [p.id, p])));
-    setNksList(e.data || []);
   }
   useEffect(() => { load(); }, [id]); // eslint-disable-line
 
+  const jenis = k?.jenis_pembayaran || 'ob';
+  const showVol = jenis !== 'ob';                               // OB is flat (vol = 1)
+  const volLabel = jenis === 'dokumen' ? 'Jml dok' : 'Vol';
+  const unitLabel = jenis === 'dokumen' ? 'Honor / dok' : jenis === 'ok' ? 'Honor / OK' : 'Honor / OB';
+  const showAsal = jenis === 'ok';
+
   const rows = useMemo(() => (items || []).map((it) => ({ ...it, p: petugas[it.petugas_id] || {} }))
-    .filter((it) => !q || `${it.p.nama} ${it.pml} ${it.korwil} ${it.kelompok} ${it.p.bank}`.toLowerCase().includes(q.toLowerCase())), [items, petugas, q]);
+    .filter((it) => !q || `${it.p.nama} ${it.p.jabatan} ${it.p.bank} ${it.asal_kel || ''} ${it.asal_kec || ''}`.toLowerCase().includes(q.toLowerCase())), [items, petugas, q]);
   const tot = useMemo(() => (items || []).reduce((a, it) => ({ n: a.n + 1, ok: a.ok + (it.eligible ? 1 : 0), b: a.b + bruto(it), p: a.p + (Number(it.pph21) || 0), t: a.t + neto(it), te: a.te + (it.eligible ? neto(it) : 0) }),
     { n: 0, ok: 0, b: 0, p: 0, t: 0, te: 0 }), [items]);
 
@@ -120,17 +121,11 @@ export default function HonorDetail() {
     const cand = Object.values(petugas).filter((p) => !inKeg.has(p.id));
     setAdd({ cand, sel: new Set(cand.filter((p) => !want || String(p.jabatan || '').toLowerCase() === want).map((p) => p.id)), q: '' });
   }
-  function pmlFor(p) {
-    if (!p.user_id) return '';
-    const n = nksList.find((x) => x.ppl_id === p.user_id);
-    return n ? (people[n.pml_id]?.full_name || '') : '';
-  }
   async function runAdd() {
     setBusy(true);
     const start = (items || []).reduce((a, it) => Math.max(a, it.urut || 0), 0);
     const list = add.cand.filter((p) => add.sel.has(p.id)).map((p, i) => ({
       kegiatan_id: Number(id), petugas_id: p.id, urut: start + i + 1, honor_ob: Number(k.honor_ob) || 0, volume: 1, pph21: 0,
-      pml: pmlFor(p) || null, korwil: p.korwil || null,
     }));
     const { error } = await supabase.from('honor_item').insert(list);
     setBusy(false);
@@ -140,12 +135,17 @@ export default function HonorDetail() {
 
   async function saveHead() {
     setBusy(true);
-    const row = { ...head, honor_ob: Number(head.honor_ob) || 0, tahun: Number(head.tahun) || null, bulan: Number(head.bulan) || null, tanggal: head.tanggal || null };
+    const row = { ...head, honor_ob: Number(head.honor_ob) || 0, tahun: Number(head.tahun) || null, bulan: Number(head.bulan) || null, tanggal: head.tanggal || null, jenis_pembayaran: head.jenis_pembayaran || 'ob' };
     delete row.id; delete row.created_at;
     const { error } = await supabase.from('honor_kegiatan').update(row).eq('id', id);
+    if (error) { setBusy(false); return toast(errMsg(error), 'err'); }
+    // propagate the shared unit value to every petugas, and force vol = 1 when flat OB
+    const after = [];
+    if (Number(head.honor_ob) !== Number(k.honor_ob)) after.push(supabase.from('honor_item').update({ honor_ob: Number(head.honor_ob) || 0 }).eq('kegiatan_id', id));
+    if ((head.jenis_pembayaran || 'ob') === 'ob') after.push(supabase.from('honor_item').update({ volume: 1 }).eq('kegiatan_id', id));
+    if (after.length) await Promise.all(after);
     setBusy(false);
-    if (error) return toast(errMsg(error), 'err');
-    saveTtd(row);  // remember bendahara/PPK/tempat for the next kegiatan
+    saveTtd(row);
     setHead(null); load();
   }
   async function deleteKegiatan() {
@@ -172,10 +172,10 @@ export default function HonorDetail() {
   const missingBank = (items || []).filter((it) => !petugas[it.petugas_id]?.bank || !petugas[it.petugas_id]?.norek).length;
   return (
     <Page title={k.judul} back={() => nav('/honor')} wide
-          subtitle={`${k.jabatan || 'Semua petugas'} · bulan kerja ${k.bulan ? BULAN_FULL[k.bulan - 1] : '—'} ${k.tahun || ''}${k.tanggal ? ` · ttd ${fmtDate(k.tanggal)}` : ''}`}
+          subtitle={`${JENIS_LABEL[jenis]} · ${k.jabatan || 'Semua petugas'} · bulan kerja ${k.bulan ? BULAN_FULL[k.bulan - 1] : '—'} ${k.tahun || ''}${k.tanggal ? ` · ttd ${fmtDate(k.tanggal)}` : ''}`}
           actions={<>
             <Button variant="ghost" icon="edit" onClick={() => setHead({ ...k })}>Kepala surat</Button>
-            <Button icon="download" disabled={!items.length} onClick={() => setExp({ onlyEligible: false, byBank: true, byKelompok: false })}>Excel nominatif</Button></>}>
+            <Button icon="download" disabled={!items.length} onClick={() => setExp({ onlyEligible: false, byBank: true })}>Excel nominatif</Button></>}>
       <div className="kpis">
         <Card className="kpi"><span>Petugas</span><b>{tot.n}</b><em>{tot.ok} ditandai layak dicairkan</em></Card>
         <Card className="kpi"><span>Jumlah bruto</span><b className="kpi-sm">{rp(tot.b)}</b><em>PPh 21 {rp(tot.p)}</em></Card>
@@ -190,33 +190,34 @@ export default function HonorDetail() {
         {sug && <Button variant="ghost" icon="check" onClick={() => patchMany(items.filter((it) => sug[it.id]), (it) => ({ eligible: !!sug[it.id]?.layak }))}>Terapkan saran</Button>}
         <span className="inline-field">PPh 21 <input value={pph} onChange={(e) => setPph(e.target.value)} placeholder="%" inputMode="decimal" />%
           <Button variant="ghost" disabled={pph === ''} onClick={() => patchMany(items, (it) => ({ pph21: Math.round(bruto(it) * (Number(pph.replace(',', '.')) || 0) / 100) }))}>Terapkan</Button></span>
-        <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama, PML, korwil, bank…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama, jabatan, bank…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
+      <p className="hint" style={{ justifyContent: 'flex-start' }}>Nilai satuan ({unitLabel}) disetel sekali di <b>Kepala surat</b> dan berlaku untuk semua petugas. Bruto = nilai satuan × {showVol ? volLabel.toLowerCase() : '1'}.{showAsal ? ' Isi asal kel/kampung & kecamatan per petugas.' : ''}</p>
       {sug && <p className="hint" style={{ justifyContent: 'flex-start' }}>Saran: layak bila semua foto {k.jabatan === 'PML' ? 'pengawasan' : 'pendataan'} bulan {BULAN_FULL[(k.bulan || 1) - 1]} disetujui dan surat tugas bulan itu disetujui. Petugas yang belum terhubung ke akun aplikasi tidak bisa dinilai.</p>}
 
       {!items.length ? <Empty icon="users" title="Belum ada petugas">Klik “Tambah petugas” untuk mengambil dari database rekening.</Empty> : (
         <Card className="table-card">
           <div className="table-wrap tall honor-wrap">
             <table className="table compact honor-table">
-              <thead><tr><th>No</th><th>Nama</th><th className="num">Honor OB</th><th className="num">Vol</th><th className="num">Bruto</th><th className="num">PPh 21</th>
-                <th className="num">Diterima</th><th>Bank / rekening</th><th>PML</th><th>Korwil</th><th>Kelompok</th><th>{sug ? 'Layak · saran' : 'Layak'}</th><th /></tr></thead>
+              <thead><tr><th>No</th><th>Nama</th><th className="num">{unitLabel}</th>{showVol && <th className="num">{volLabel}</th>}<th className="num">Bruto</th><th className="num">PPh 21</th>
+                <th className="num">Diterima</th><th>Bank / rekening</th>{showAsal && <><th>Asal kel/kampung</th><th>Asal kecamatan</th></>}<th>{sug ? 'Layak · saran' : 'Layak'}</th><th /></tr></thead>
               <tbody>
                 {rows.map((it, i) => (
                   <tr key={it.id} className={!it.p.norek ? 'bad' : ''}>
                     <td className="num">{i + 1}</td>
                     <td><b>{it.p.nama}</b><small className="block muted">{it.p.jabatan}</small></td>
-                    <td><input className="cellin num" defaultValue={it.honor_ob} key={`h${it.id}${it.honor_ob}`} inputMode="numeric"
-                               onBlur={(e) => Number(e.target.value) !== Number(it.honor_ob) && patch(it, { honor_ob: Number(e.target.value) || 0 })} /></td>
-                    <td><input className="cellin num sm" defaultValue={it.volume} key={`v${it.id}${it.volume}`} inputMode="decimal"
-                               onBlur={(e) => Number(e.target.value.replace(',', '.')) !== Number(it.volume) && patch(it, { volume: Number(e.target.value.replace(',', '.')) || 0 })} /></td>
+                    <td className="num">{Number(it.honor_ob).toLocaleString('id-ID')}</td>
+                    {showVol && <td><input className="cellin num sm" defaultValue={it.volume} key={`v${it.id}${it.volume}`} inputMode="decimal"
+                               onBlur={(e) => Number(e.target.value.replace(',', '.')) !== Number(it.volume) && patch(it, { volume: Number(e.target.value.replace(',', '.')) || 0 })} /></td>}
                     <td className="num">{bruto(it).toLocaleString('id-ID')}</td>
                     <td><input className="cellin num" defaultValue={it.pph21} key={`p${it.id}${it.pph21}`} inputMode="numeric"
                                onBlur={(e) => Number(e.target.value) !== Number(it.pph21) && patch(it, { pph21: Number(e.target.value) || 0 })} /></td>
                     <td className="num"><b>{neto(it).toLocaleString('id-ID')}</b></td>
                     <td>{it.p.bank || <span className="t-err">tanpa bank</span>}<small className="block mono muted">{maskRek(it.p.norek)}</small></td>
-                    <td><input className="cellin" defaultValue={it.pml || ''} key={`m${it.id}${it.pml}`} onBlur={(e) => e.target.value !== (it.pml || '') && patch(it, { pml: e.target.value || null })} /></td>
-                    <td><input className="cellin sm" defaultValue={it.korwil || ''} key={`k${it.id}${it.korwil}`} onBlur={(e) => e.target.value !== (it.korwil || '') && patch(it, { korwil: e.target.value || null })} /></td>
-                    <td><input className="cellin sm" defaultValue={it.kelompok || ''} key={`g${it.id}${it.kelompok}`} placeholder="mis. 17 pagi" onBlur={(e) => e.target.value !== (it.kelompok || '') && patch(it, { kelompok: e.target.value || null })} /></td>
+                    {showAsal && <>
+                      <td><input className="cellin" defaultValue={it.asal_kel || ''} key={`ak${it.id}${it.asal_kel}`} onBlur={(e) => e.target.value !== (it.asal_kel || '') && patch(it, { asal_kel: e.target.value || null })} /></td>
+                      <td><input className="cellin" defaultValue={it.asal_kec || ''} key={`ac${it.id}${it.asal_kec}`} onBlur={(e) => e.target.value !== (it.asal_kec || '') && patch(it, { asal_kec: e.target.value || null })} /></td>
+                    </>}
                     <td><div className="layak-cell"><input type="checkbox" className="bigcheck" checked={it.eligible} onChange={(e) => patch(it, { eligible: e.target.checked })} />
                       {sug && (sug[it.id] ? <span className={`chip chip-${sug[it.id].layak ? 'ok' : sug[it.id].pct >= 80 ? 'warn' : 'err'}`}
                                                 title={`${sug[it.id].ok}/${sug[it.id].need} ${sug[it.id].label} disetujui · surat tugas: ${sug[it.id].st}`}>{sug[it.id].pct}%{sug[it.id].st === 'approved' ? '' : ' · ST'}</span>
@@ -243,10 +244,10 @@ export default function HonorDetail() {
             </div>
             <div className="table-wrap tall">
               <table className="table compact">
-                <thead><tr><th /><th>Nama</th><th>Jabatan</th><th>Bank</th><th>Korwil</th></tr></thead>
+                <thead><tr><th /><th>Nama</th><th>Jabatan</th><th>Bank</th></tr></thead>
                 <tbody>{add.cand.filter((p) => !add.q || p.nama.toLowerCase().includes(add.q.toLowerCase())).map((p) => (
                   <tr key={p.id} className="click" onClick={() => setAdd((a) => { const s = new Set(a.sel); s.has(p.id) ? s.delete(p.id) : s.add(p.id); return { ...a, sel: s }; })}>
-                    <td><input type="checkbox" readOnly checked={add.sel.has(p.id)} /></td><td>{p.nama}</td><td>{p.jabatan}</td><td>{p.bank || <span className="t-err">kosong</span>}</td><td>{p.korwil}</td>
+                    <td><input type="checkbox" readOnly checked={add.sel.has(p.id)} /></td><td>{p.nama}</td><td>{p.jabatan}</td><td>{p.bank || <span className="t-err">kosong</span>}</td>
                   </tr>))}</tbody>
               </table>
             </div>
@@ -261,8 +262,7 @@ export default function HonorDetail() {
           <div className="form">
             <label className="check"><input type="checkbox" checked={exp.onlyEligible} onChange={(e) => setExp((x) => ({ ...x, onlyEligible: e.target.checked }))} /> Hanya petugas yang ditandai layak ({tot.ok})</label>
             <label className="check"><input type="checkbox" checked={exp.byBank} onChange={(e) => setExp((x) => ({ ...x, byBank: e.target.checked }))} /> Sheet terpisah per bank</label>
-            <label className="check"><input type="checkbox" checked={exp.byKelompok} onChange={(e) => setExp((x) => ({ ...x, byKelompok: e.target.checked }))} /> Sheet terpisah per kelompok pencairan (mis. “17 pagi-BRI”)</label>
-            <p className="hint" style={{ justifyContent: 'flex-start' }}>Sheet “Master” memuat semua baris + kolom PML, Korwil, Kelompok, Layak. Rumus bruto, diterima, dan jumlah tetap aktif di Excel.</p>
+            <p className="hint" style={{ justifyContent: 'flex-start' }}>Rumus bruto, diterima, dan jumlah tetap aktif di Excel.</p>
           </div>
         )}
       </Modal>
@@ -275,7 +275,9 @@ export default function HonorDetail() {
               <input type={key === 'tanggal' ? 'date' : 'text'} value={head[key] || ''} onChange={(e) => setHead((h) => ({ ...h, [key]: e.target.value }))} /></label>)}
             <label>Petugas<select value={head.jabatan || ''} onChange={(e) => setHead((h) => ({ ...h, jabatan: e.target.value || null }))}>
               <option value="PPL">PPL</option><option value="PML">PML</option><option value="">Semua</option></select></label>
-            <label>Honor per OB (default)<input value={head.honor_ob || ''} inputMode="numeric" onChange={(e) => setHead((h) => ({ ...h, honor_ob: e.target.value }))} /></label>
+            <label>Jenis pembayaran<select value={head.jenis_pembayaran || 'ob'} onChange={(e) => setHead((h) => ({ ...h, jenis_pembayaran: e.target.value }))}>
+              <option value="ob">OB — nilai rata</option><option value="dokumen">Dokumen</option><option value="ok">OK</option></select></label>
+            <label>Nilai satuan (Rp)<input value={head.honor_ob || ''} inputMode="numeric" onChange={(e) => setHead((h) => ({ ...h, honor_ob: e.target.value }))} /></label>
             <label>Bulan kerja<select value={head.bulan || ''} onChange={(e) => setHead((h) => ({ ...h, bulan: e.target.value }))}>
               {BULAN_FULL.map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
             <label>Tahun<input value={head.tahun || ''} inputMode="numeric" onChange={(e) => setHead((h) => ({ ...h, tahun: e.target.value }))} /></label>
