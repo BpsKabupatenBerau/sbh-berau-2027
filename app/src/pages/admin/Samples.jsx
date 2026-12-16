@@ -55,6 +55,7 @@ export default function Samples() {
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState(null);
   const [rutaOf, setRutaOf] = useState(null);
+  const [updOf, setUpdOf] = useState(null);   // NKS whose Pemutakhiran (30) list to view
   const [imp, setImp] = useState(null);   // {type, file, rows}
   const [busy, setBusy] = useState(false);
   const yNow = new Date().getFullYear(), twNow = Math.ceil((new Date().getMonth() + 1) / 3);
@@ -151,6 +152,7 @@ export default function Samples() {
         if (error) { setBusy(false); return toast(errMsg(error), 'err'); }
       }
       toast(`${payload.length} ruta pemutakhiran disimpan (TW ${TRIWULAN[uqp.tw - 1]} ${uqp.tahun})`, 'ok');
+      loadUpdCount();   // refresh the Pemutakhiran column
     } catch (err) { toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
     setBusy(false);
   }
@@ -291,7 +293,7 @@ export default function Samples() {
                     <td>{name(n.korlap_id) || <span className="muted">—</span>}</td>
                     <td>{name(n.pml_id) || <span className="t-warn">belum</span>}</td>
                     <td>{name(n.ppl_id) || <span className="t-warn">belum</span>}</td>
-                    <td className="num"><button className="linkish" onClick={() => setRutaOf(n)}>{updCount[n.nks] || 0}</button></td>
+                    <td className="num"><button className="linkish" onClick={() => setUpdOf(n)}>{updCount[n.nks] || 0}</button></td>
                     <td className="num"><button className="linkish" onClick={() => setRutaOf(n)}>{rutaCount[n.nks] || 0}</button></td>
                     <td className="row-actions"><button className="icon-btn" title="Ubah" onClick={() => setEdit({ ...n, pml_id: n.pml_id || '', ppl_id: n.ppl_id || '' })}><Icon name="edit" size={18} /></button></td>
                   </tr>
@@ -329,7 +331,8 @@ export default function Samples() {
         )}
       </Modal>
 
-      {rutaOf && <RutaEditor nks={rutaOf} onClose={() => { setRutaOf(null); load(); }} />}
+      {rutaOf && <RutaEditor nks={rutaOf} onClose={() => { setRutaOf(null); load(); loadUpdCount(); }} />}
+      {updOf && <UpdatingViewer nks={updOf} tahun={uqp.tahun} tw={uqp.tw} onClose={() => setUpdOf(null)} />}
 
       {/* import preview */}
       <Modal open={!!imp} wide title={`Impor ${imp?.type === 'nks' ? 'NKS' : 'Pendataan'} — ${imp?.file || ''}`} onClose={() => !busy && setImp(null)}
@@ -560,6 +563,58 @@ function RutaEditor({ nks, onClose }) {
         </div>
       )}
       <p className="hint">Ruta nonaktif tidak muncul di daftar PPL; foto lamanya tetap tersimpan.</p>
+    </Modal>
+  );
+}
+
+// Read-only view of the Pemutakhiran (30 titik) for one NKS + selected triwulan.
+function UpdatingViewer({ nks, tahun, tw, onClose }) {
+  const toast = useToast();
+  const [rows, setRows] = useState(null);
+  const [rq, setRq] = useState('');
+  useEffect(() => {
+    supabase.from('updating').select('no_urut, nama_krt, alamat, latitude, longitude, active')
+      .eq('nks', nks.nks).eq('tahun', tahun).eq('triwulan', tw).order('no_urut')
+      .then(({ data, error }) => { if (error) toast(errMsg(error), 'err'); setRows(data || []); });
+  }, [nks.nks, tahun, tw]); // eslint-disable-line
+  const active = (rows || []).filter((r) => r.active).length;
+  const filtered = (rows || []).filter((r) => !rq || `${r.no_urut} ${r.nama_krt} ${r.alamat || ''}`.toLowerCase().includes(rq.toLowerCase()));
+  return (
+    <Modal open wide title={`Pemutakhiran · NKS ${nks.nks} ${nks.desa || ''}`} onClose={onClose} footer={<Button onClick={onClose}>Selesai</Button>}>
+      <div className="upd-bar">
+        <div className="upd-when">
+          <span className="upd-lbl"><Icon name="nav" size={16} /> Triwulan {TRIWULAN[tw - 1]} {tahun}</span>
+          <span className="muted">{rows == null ? '…' : `${rows.length} titik${rows.length && active !== rows.length ? ` · ${active} aktif` : ''}`}</span>
+        </div>
+      </div>
+      {!rows ? <Loading /> : !rows.length ? (
+        <Empty icon="inbox" title="Belum ada data Pemutakhiran">
+          Belum ada 30 titik untuk Triwulan {TRIWULAN[tw - 1]} {tahun}. Impor lewat kolom <b>Pendataan</b> (tombol “Impor 30”) atau menu <b>Ruta → Impor Pemutakhiran</b>.
+        </Empty>
+      ) : (
+        <>
+          <div className="search" style={{ margin: '2px 0 10px' }}>
+            <Icon name="search" size={18} /><input placeholder="Cari (no urut, nama, alamat)…" value={rq} onChange={(e) => setRq(e.target.value)} />
+          </div>
+          <div className="table-wrap tall">
+            <table className="table compact">
+              <thead><tr><th>No</th><th>Nama KRT</th><th>Alamat</th><th>Koordinat</th><th>Status</th></tr></thead>
+              <tbody>
+                {filtered.map((r) => (
+                  <tr key={r.no_urut} className={r.active ? '' : 'dim'}>
+                    <td className="mono">{r.no_urut}</td>
+                    <td>{r.nama_krt || '—'}</td>
+                    <td>{r.alamat || <span className="muted">—</span>}</td>
+                    <td><GoButton lat={r.latitude} lng={r.longitude} small /></td>
+                    <td>{r.active ? <span className="t-ok">Aktif</span> : <span className="muted">Nonaktif</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="hint">Hanya menampilkan — ini daftar titik yang dilihat PPL/PML di menu Pemutakhiran. Untuk impor/ubah, gunakan kolom Pendataan.</p>
+        </>
+      )}
     </Modal>
   );
 }
