@@ -1,5 +1,11 @@
 // Read .xlsx / .csv into objects keyed by normalized header, and export CSV.
-import readXlsxFile, { readSheet } from 'read-excel-file/browser';
+// NOTE: we only use the default export (readXlsxFile). The named `readSheet`
+// export gets mangled by the production bundler and throws "z is not a function"
+// in the browser, so every reader here goes through readXlsxFile instead.
+import readXlsxFile from 'read-excel-file/browser';
+
+// readXlsxFile returns [{ sheet, data }]; pick the first sheet's grid (or a flat grid).
+const firstGrid = (sh) => (Array.isArray(sh) && sh[0] && Array.isArray(sh[0].data) ? sh[0].data : sh) || [];
 
 export const norm = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -38,7 +44,7 @@ function parseCsv(text) {
 export async function readTable(file) {
   let grid;
   if (/\.csv$/i.test(file.name) || file.type === 'text/csv') grid = parseCsv((await file.text()).replace(/^﻿/, ''));
-  else grid = await readSheet(file);
+  else grid = firstGrid(await readXlsxFile(file));
   if (!grid?.length) return { headers: [], rows: [] };
   const headers = grid[0].map(norm);
   const rows = grid.slice(1)
