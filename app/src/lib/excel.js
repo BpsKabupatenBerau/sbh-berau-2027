@@ -1,7 +1,12 @@
 // Read .xlsx / .csv into objects keyed by normalized header, and export CSV.
-// Parsing uses exceljs (lazy-loaded) — the same library the honor export relies on.
-// We moved off read-excel-file because its browser build gets mangled by the
-// production bundler and throws "z is not a function" at runtime.
+//
+// xlsx parsing is done here with fflate (unzip) + a small XML scan, on purpose:
+// both read-excel-file and exceljs ship PRE-MINIFIED browser bundles, and the
+// production bundler re-minifies them into broken code that throws
+// "z is not a function" at runtime. fflate is plain ESM and minifies cleanly,
+// so this reader is immune to that. (exceljs is still fine for WRITING, which
+// is why the honor export keeps using it.)
+import { unzipSync, strFromU8 } from 'fflate';
 
 export const norm = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -15,41 +20,69 @@ export function padCode(v, len) {
 }
 export const cell = (v) => (v === null || v === undefined ? '' : String(v).trim());
 
-// ---------- xlsx via exceljs ----------
-let _ExcelJS;
-async function xlsx() { _ExcelJS = _ExcelJS || (await import('exceljs')).default; return _ExcelJS; }
+// ---------- minimal xlsx reader (fflate) ----------
+const unesc = (s) => String(s)
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+  .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+  .replace(/&amp;/g, '&');
 
-// Flatten one cell to a primitive: handles rich text, hyperlinks, formulas, dates.
-const cellVal = (v) => {
-  if (v === null || v === undefined) return null;
-  if (v instanceof Date) return v;
-  if (typeof v === 'object') {
-    if (Array.isArray(v.richText)) return v.richText.map((t) => t.text).join('');
-    if ('text' in v) return v.text;
-    if ('result' in v) return v.result;
-    if ('error' in v) return null;
-    return String(v);
-  }
-  return v;
+// "AB12" -> 0-based column index (27 -> 26).
+const colIdx = (ref) => {
+  const m = /^([A-Z]+)/.exec(ref); if (!m) return 0;
+  let n = 0; for (const ch of m[1]) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
 };
 
-function sheetGrid(ws) {
-  const grid = [];
-  const cc = ws.columnCount || 0;
-  ws.eachRow({ includeEmpty: true }, (row) => {
-    const a = [];
-    for (let c = 1; c <= cc; c++) a.push(cellVal(row.getCell(c).value));
-    grid.push(a);
-  });
-  return grid;
+function parseSharedStrings(xml) {
+  if (!xml) return [];
+  return [...xml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) =>
+    [...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => unesc(x[1])).join(''));
 }
 
-/** Load every worksheet of a File as [{ sheet, data }] (data = 2-D array of cell values). */
+// Worksheet XML -> 2-D array of cell values (numbers kept, strings resolved).
+function sheetGrid(xml, ss) {
+  const rows = [];
+  for (const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+    const cells = []; let max = -1;
+    for (const cm of rm[1].matchAll(/<c r="([A-Z]+\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const ci = colIdx(cm[1]);
+      const t = (cm[2].match(/t="([^"]*)"/) || [])[1];
+      const inner = cm[3] || '';
+      let val = null;
+      if (t === 's') { const v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1]; val = v != null ? (ss[+v] ?? '') : ''; }
+      else if (t === 'inlineStr') { val = [...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => unesc(x[1])).join(''); }
+      else if (t === 'str') { const v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1]; val = v != null ? unesc(v) : null; }
+      else if (t === 'b') { const v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1]; val = v === '1'; }
+      else { const v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1]; val = v != null && v !== '' ? Number(v) : null; }
+      cells[ci] = val; if (ci > max) max = ci;
+    }
+    const arr = []; for (let i = 0; i <= max; i++) arr.push(cells[i] === undefined ? null : cells[i]);
+    rows.push(arr);
+  }
+  return rows;
+}
+
+/** Load every worksheet of a File as [{ sheet, data }], in workbook order. */
 async function loadSheets(file) {
-  const ExcelJS = await xlsx();
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(await file.arrayBuffer());
-  return wb.worksheets.map((ws) => ({ sheet: ws.name, data: sheetGrid(ws) }));
+  const zip = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const get = (p) => (zip[p] ? strFromU8(zip[p]) : '');
+  const ss = parseSharedStrings(get('xl/sharedStrings.xml'));
+  // Map sheet name -> worksheet file via workbook.xml + its rels.
+  const wb = get('xl/workbook.xml');
+  const rels = get('xl/_rels/workbook.xml.rels');
+  const relMap = Object.fromEntries([...rels.matchAll(/<Relationship[^>]*Id="([^"]*)"[^>]*Target="([^"]*)"/g)]
+    .map((m) => [m[1], m[2].replace(/^\//, '').replace(/^xl\//, '')]));
+  let ordered = [...wb.matchAll(/<sheet[^>]*name="([^"]*)"[^>]*r:id="([^"]*)"/g)]
+    .map((m) => ({ name: unesc(m[1]), path: relMap[m[2]] && `xl/${relMap[m[2]]}` }))
+    .filter((s) => s.path && zip[s.path]);
+  // Fallback: no usable mapping -> take sheetN.xml in numeric order.
+  if (!ordered.length) {
+    ordered = Object.keys(zip).filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .map((path, i) => ({ name: `Sheet${i + 1}`, path }));
+  }
+  return ordered.map(({ name, path }) => ({ sheet: name, data: sheetGrid(get(path), ss) }));
 }
 
 // ---------- csv ----------
