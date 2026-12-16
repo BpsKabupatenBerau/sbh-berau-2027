@@ -379,7 +379,7 @@ function RutaEditor({ nks, onClose }) {
   const [ubusy, setUbusy] = useState(false);
   const [picking, setPicking] = useState(false);
   const [updRows, setUpdRows] = useState(null);
-  const [pick, setPick] = useState({});                       // no_urut -> { jenis }
+  const [selectedSamples, setSelectedSamples] = useState({});                       // no_urut -> { jenis }
 
   async function load() {
     const { data, error } = await supabase.from('ruta').select('*').eq('nks', nks.nks).order('no_urut');
@@ -398,14 +398,14 @@ function RutaEditor({ nks, onClose }) {
     ]);
     const cur = {};
     (rt || []).filter((r) => r.active).forEach((r) => { cur[r.no_urut] = { jenis: r.jenis_sampel || 'utama' }; });
-    setUpdRows(ur || []); setPick(cur);
+    setUpdRows(ur || []); setSelectedSamples(cur);
   }
   async function saveSelection() {
-    const chosen = (updRows || []).filter((u) => pick[u.no_urut]);
+    const chosen = (updRows || []).filter((u) => selectedSamples[u.no_urut]);
     if (!chosen.length) return toast('Pilih minimal satu ruta', 'err');
     setUbusy(true);
     const payload = chosen.map((u) => ({ nks: nks.nks, no_urut: u.no_urut, nama_krt: u.nama_krt, alamat: u.alamat || null,
-      latitude: u.latitude, longitude: u.longitude, jenis_sampel: pick[u.no_urut].jenis, active: true }));
+      latitude: u.latitude, longitude: u.longitude, jenis_sampel: selectedSamples[u.no_urut].jenis, active: true }));
     const up = await supabase.from('ruta').upsert(payload, { onConflict: 'nks,no_urut' });
     if (up.error) { setUbusy(false); return toast(errMsg(up.error), 'err'); }
     const keep = chosen.map((u) => u.no_urut);
@@ -442,10 +442,7 @@ function RutaEditor({ nks, onClose }) {
       }
       toast(`${payload.length} ruta pemutakhiran disimpan (TW ${TRIWULAN[uq.tw - 1]} ${uq.tahun})`, 'ok');
       loadUcount();
-    } catch (err) { 
-      console.error('Excel import error:', err);
-      console.error('Stack:', err?.stack);
-      toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
+    } catch (err) { toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
     setUbusy(false);
   }
 
@@ -506,19 +503,19 @@ function RutaEditor({ nks, onClose }) {
             <thead><tr><th>Pilih</th><th>No</th><th>Nama KRT</th><th>Jenis</th></tr></thead>
             <tbody>
               {updRows.map((u) => {
-                const on = !!pick[u.no_urut];
+                const on = !!selectedSamples[u.no_urut];
                 return (
                   <tr key={u.no_urut} className={on ? '' : 'dim'}>
-                    <td><input type="checkbox" checked={on} onChange={(e) => setPick((p) => { const n = { ...p }; if (e.target.checked) n[u.no_urut] = { jenis: 'utama' }; else delete n[u.no_urut]; return n; })} /></td>
+                    <td><input type="checkbox" checked={on} onChange={(e) => setSelectedSamples((p) => { const n = { ...p }; if (e.target.checked) n[u.no_urut] = { jenis: 'utama' }; else delete n[u.no_urut]; return n; })} /></td>
                     <td className="mono">{u.no_urut}</td>
                     <td>{u.nama_krt || '—'}</td>
-                    <td>{on && <select className="cellin sm" value={pick[u.no_urut].jenis} onChange={(e) => setPick((p) => ({ ...p, [u.no_urut]: { jenis: e.target.value } }))}><option value="utama">Utama</option><option value="pengganti">Pengganti</option></select>}</td>
+                    <td>{on && <select className="cellin sm" value={selectedSamples[u.no_urut].jenis} onChange={(e) => setSelectedSamples((p) => ({ ...p, [u.no_urut]: { jenis: e.target.value } }))}><option value="utama">Utama</option><option value="pengganti">Pengganti</option></select>}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <div style={{ marginTop: 10 }}><Button busy={ubusy} icon="check" onClick={saveSelection}>Simpan terpilih ({Object.keys(pick).length})</Button></div>
+          <div style={{ marginTop: 10 }}><Button busy={ubusy} icon="check" onClick={saveSelection}>Simpan terpilih ({Object.keys(selectedSamples).length})</Button></div>
         </div>
       ))}
       <form className="addbar" onSubmit={(e) => { e.preventDefault(); create(); }}>
