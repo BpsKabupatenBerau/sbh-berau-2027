@@ -442,7 +442,10 @@ function RutaEditor({ nks, onClose }) {
       }
       toast(`${payload.length} ruta pemutakhiran disimpan (TW ${TRIWULAN[uq.tw - 1]} ${uq.tahun})`, 'ok');
       loadUcount();
-    } catch (err) { toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
+    } catch (err) { 
+      console.error('Excel import error:', err);
+      console.error('Stack:', err?.stack);
+      toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
     setUbusy(false);
   }
 
