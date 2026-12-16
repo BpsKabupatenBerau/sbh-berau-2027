@@ -64,9 +64,17 @@ export default function Samples() {
   const [updCount, setUpdCount] = useState({});                // nks -> # updating ruta for the selected quarter
 
   async function loadUpdCount() {
-    const { data } = await supabase.from('updating').select('nks')
-      .eq('tahun', uqp.tahun).eq('triwulan', uqp.tw).eq('active', true);
-    const c = {}; (data || []).forEach((x) => { c[x.nks] = (c[x.nks] || 0) + 1; });
+    // Page through all rows: a single select is capped (≈1000), which under-counts
+    // once the quarter's total titik across every NKS passes that cap.
+    const c = {}; const size = 1000;
+    for (let from = 0; ; from += size) {
+      const { data, error } = await supabase.from('updating').select('nks')
+        .eq('tahun', uqp.tahun).eq('triwulan', uqp.tw).eq('active', true)
+        .range(from, from + size - 1);
+      if (error) break;
+      (data || []).forEach((x) => { c[x.nks] = (c[x.nks] || 0) + 1; });
+      if (!data || data.length < size) break;
+    }
     setUpdCount(c);
   }
   useEffect(() => { loadUpdCount(); }, [uqp.tahun, uqp.tw]); // eslint-disable-line
@@ -331,8 +339,8 @@ export default function Samples() {
         )}
       </Modal>
 
-      {rutaOf && <RutaEditor nks={rutaOf} onClose={() => { setRutaOf(null); load(); loadUpdCount(); }} />}
-      {updOf && <UpdatingViewer nks={updOf} tahun={uqp.tahun} tw={uqp.tw} onClose={() => setUpdOf(null)} />}
+      {rutaOf && <RutaEditor nks={rutaOf} onClose={() => { setRutaOf(null); load(); }} />}
+      {updOf && <PemutakhiranEditor nks={updOf} tahun={uqp.tahun} tw={uqp.tw} onClose={() => { setUpdOf(null); load(); loadUpdCount(); }} />}
 
       {/* import preview */}
       <Modal open={!!imp} wide title={`Impor ${imp?.type === 'nks' ? 'NKS' : 'Pendataan'} — ${imp?.file || ''}`} onClose={() => !busy && setImp(null)}
@@ -370,19 +378,13 @@ export default function Samples() {
   );
 }
 
+// Pendataan editor: the selected sample ruta to be collected (view / edit / toggle).
+// Import, add, and sample-picking live in the Pemutakhiran modal now.
 function RutaEditor({ nks, onClose }) {
   const toast = useToast();
   const [rows, setRows] = useState(null);
-  const [add, setAdd] = useState({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' });
   const [dirty, setDirty] = useState({});
   const [rq, setRq] = useState('');
-  const yNow = new Date().getFullYear(), twNow = Math.ceil((new Date().getMonth() + 1) / 3);
-  const [uq, setUq] = useState({ tahun: yNow, tw: twNow });   // quarter for the updating (30) list
-  const [ucount, setUcount] = useState(null);
-  const [ubusy, setUbusy] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const [updRows, setUpdRows] = useState(null);
-  const [selectedSamples, setSelectedSamples] = useState({});                       // no_urut -> { jenis }
 
   async function load() {
     const { data, error } = await supabase.from('ruta').select('*').eq('nks', nks.nks).order('no_urut');
@@ -390,64 +392,6 @@ function RutaEditor({ nks, onClose }) {
     setRows(data || []); setDirty({});
   }
   useEffect(() => { load(); }, []); // eslint-disable-line
-
-  // Pick 10 of the 30 (from Pemutakhiran) as the collection sample, marking utama/pengganti.
-  async function loadPick() {
-    setPicking(true); setUpdRows(null);
-    const [{ data: ur }, { data: rt }] = await Promise.all([
-      supabase.from('updating').select('no_urut, nama_krt, alamat, latitude, longitude')
-        .eq('tahun', uq.tahun).eq('triwulan', uq.tw).eq('nks', nks.nks).eq('active', true).order('no_urut'),
-      supabase.from('ruta').select('no_urut, jenis_sampel, active').eq('nks', nks.nks),
-    ]);
-    const cur = {};
-    (rt || []).filter((r) => r.active).forEach((r) => { cur[r.no_urut] = { jenis: r.jenis_sampel || 'utama' }; });
-    setUpdRows(ur || []); setSelectedSamples(cur);
-  }
-  async function saveSelection() {
-    const chosen = (updRows || []).filter((u) => selectedSamples[u.no_urut]);
-    if (!chosen.length) return toast('Pilih minimal satu ruta', 'err');
-    setUbusy(true);
-    const payload = chosen.map((u) => ({ nks: nks.nks, no_urut: u.no_urut, nama_krt: u.nama_krt, alamat: u.alamat || null,
-      latitude: u.latitude, longitude: u.longitude, jenis_sampel: selectedSamples[u.no_urut].jenis, active: true }));
-    const up = await supabase.from('ruta').upsert(payload, { onConflict: 'nks,no_urut' });
-    if (up.error) { setUbusy(false); return toast(errMsg(up.error), 'err'); }
-    const keep = chosen.map((u) => u.no_urut);
-    const off = await supabase.from('ruta').update({ active: false }).eq('nks', nks.nks).eq('active', true).not('no_urut', 'in', `(${keep.join(',')})`);
-    if (off.error) { setUbusy(false); return toast(errMsg(off.error), 'err'); }
-    setUbusy(false); setPicking(false); toast(`${chosen.length} sampel terpilih disimpan`, 'ok'); load();
-  }
-
-  async function loadUcount() {
-    const { count } = await supabase.from('updating').select('id', { count: 'exact', head: true })
-      .eq('tahun', uq.tahun).eq('triwulan', uq.tw).eq('nks', nks.nks);
-    setUcount(count ?? 0);
-  }
-  useEffect(() => { loadUcount(); }, [uq.tahun, uq.tw]); // eslint-disable-line
-
-  async function onImportUpdating(e) {
-    const f = e.target.files?.[0]; e.target.value = '';
-    if (!f) return;
-    setUbusy(true);
-    try {
-      const { rows: raw } = await readTable(f);
-      const parsed = raw.map((r) => {
-        let no = cell(pick(r, A.no_urut));
-        if (!no) { const c = cell(pick(r, A.code)); if (c.includes('-')) { const m = c.split('-').pop().trim().match(/^\d+/); if (m) no = m[0]; } }
-        return { no_urut: padCode(no, 3), nama_krt: cell(pick(r, A.nama_krt)),
-                 alamat: cell(pick(r, A.alamat)) || null, latitude: numOrNull(pick(r, A.lat)), longitude: numOrNull(pick(r, A.lng)) };
-      }).filter((r) => /^\d{3}$/.test(r.no_urut));
-      if (!parsed.length) { setUbusy(false); return toast('Tidak ada baris bernomor — cek kolom codeIdentity atau No Urut', 'err'); }
-      const uniq = Object.values(Object.fromEntries(parsed.map((r) => [r.no_urut, r])));   // last wins on dup
-      const payload = uniq.map((r) => ({ tahun: uq.tahun, triwulan: uq.tw, nks: nks.nks, active: true, ...r }));
-      for (let i = 0; i < payload.length; i += 500) {
-        const { error } = await supabase.from('updating').upsert(payload.slice(i, i + 500), { onConflict: 'tahun,triwulan,nks,no_urut' });
-        if (error) { setUbusy(false); return toast(errMsg(error), 'err'); }
-      }
-      toast(`${payload.length} ruta pemutakhiran disimpan (TW ${TRIWULAN[uq.tw - 1]} ${uq.tahun})`, 'ok');
-      loadUcount();
-    } catch (err) { toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
-    setUbusy(false);
-  }
 
   const change = (id, k, v) => { setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r))); setDirty((d) => ({ ...d, [id]: true })); };
   async function save(r) {
@@ -463,78 +407,20 @@ function RutaEditor({ nks, onClose }) {
     if (error) return toast(errMsg(error), 'err');
     load();
   }
-  async function create() {
-    const no = padCode(add.no_urut, 3);
-    if (!/^\d{3}$/.test(no)) return toast('No urut 3 digit', 'err');
-    const { error } = await supabase.from('ruta').insert({ nks: nks.nks, no_urut: no, nama_krt: add.nama_krt.trim(), alamat: add.alamat.trim() || null, latitude: numOrNull(add.lat), longitude: numOrNull(add.lng) });
-    if (error) return toast(/duplicate/i.test(error.message) ? 'No urut sudah ada' : errMsg(error), 'err');
-    setAdd({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' }); load();
-  }
 
   return (
     <Modal open wide title={`Pendataan · NKS ${nks.nks} ${nks.desa || ''}`} onClose={onClose} footer={<Button onClick={onClose}>Selesai</Button>}>
-      <div className="upd-bar">
-        <div className="upd-when">
-          <span className="upd-lbl"><Icon name="nav" size={16} /> Pemutakhiran (30)</span>
-          <select value={uq.tw} onChange={(e) => setUq((x) => ({ ...x, tw: Number(e.target.value) }))}>
-            {[1, 2, 3, 4].map((t) => <option key={t} value={t}>Triwulan {TRIWULAN[t - 1]}</option>)}
-          </select>
-          <input className="upd-year" inputMode="numeric" maxLength={4} value={uq.tahun}
-                 onChange={(e) => setUq((x) => ({ ...x, tahun: Number(e.target.value) || x.tahun }))} />
-          <span className="muted">{ucount == null ? '…' : `${ucount} titik terimpor`}</span>
-        </div>
-        <label className={`btn btn-ghost ${ubusy ? 'disabled' : ''}`}>
-          <Icon name="upload" size={18} /><span>{ubusy ? 'Mengimpor…' : 'Impor 30 (pemutakhiran)'}</span>
-          <input type="file" accept=".xlsx,.csv" hidden disabled={ubusy} onChange={onImportUpdating} />
-        </label>
-      </div>
-      <p className="hint" style={{ marginTop: 0 }}>
-        Berkas Wilkerstat per SLS (kolom <b>codeIdentity · Nama Keluarga · Alamat · longitude · latitude</b>), seperti file Bedungun.
-        Dipakai PPL/PML di menu <b>Pemutakhiran</b> untuk melihat & arahkan ke lokasi. Impor ulang akan memperbarui titik yang sama.
+      <p className="hint" style={{ marginTop: 0, justifyContent: 'flex-start' }}>
+        Daftar ruta terpilih yang akan dicacah. Impor titik, tambah ruta &amp; pemilihan sampel ada di kolom <b>Pemutakhiran</b>. PPL/PML mengunggah foto pendataan untuk ruta aktif di sini.
       </p>
-
-      <div style={{ margin: '0 0 12px' }}>
-        <Button variant="ghost" icon="check" onClick={picking ? () => setPicking(false) : loadPick}>
-          {picking ? 'Tutup pemilihan' : 'Pilih sampel dari Pemutakhiran (10 dari 30)'}
-        </Button>
-      </div>
-      {picking && (updRows === null ? <Loading /> : !updRows.length ? (
-        <p className="hint">Belum ada daftar Pemutakhiran untuk triwulan ini — impor dulu di atas.</p>
-      ) : (
-        <div className="table-wrap tall" style={{ marginBottom: 12 }}>
-          <table className="table compact">
-            <thead><tr><th>Pilih</th><th>No</th><th>Nama KRT</th><th>Jenis</th></tr></thead>
-            <tbody>
-              {updRows.map((u) => {
-                const on = !!selectedSamples[u.no_urut];
-                return (
-                  <tr key={u.no_urut} className={on ? '' : 'dim'}>
-                    <td><input type="checkbox" checked={on} onChange={(e) => setSelectedSamples((p) => { const n = { ...p }; if (e.target.checked) n[u.no_urut] = { jenis: 'utama' }; else delete n[u.no_urut]; return n; })} /></td>
-                    <td className="mono">{u.no_urut}</td>
-                    <td>{u.nama_krt || '—'}</td>
-                    <td>{on && <select className="cellin sm" value={selectedSamples[u.no_urut].jenis} onChange={(e) => setSelectedSamples((p) => ({ ...p, [u.no_urut]: { jenis: e.target.value } }))}><option value="utama">Utama</option><option value="pengganti">Pengganti</option></select>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <div style={{ marginTop: 10 }}><Button busy={ubusy} icon="check" onClick={saveSelection}>Simpan terpilih ({Object.keys(selectedSamples).length})</Button></div>
-        </div>
-      ))}
-      <form className="addbar" onSubmit={(e) => { e.preventDefault(); create(); }}>
-        <input placeholder="No urut (002)" inputMode="numeric" maxLength={3} value={add.no_urut} onChange={(e) => setAdd((a) => ({ ...a, no_urut: e.target.value }))} />
-        <input placeholder="Nama KRT" value={add.nama_krt} onChange={(e) => setAdd((a) => ({ ...a, nama_krt: e.target.value }))} />
-        <input placeholder="Alamat (opsional)" value={add.alamat} onChange={(e) => setAdd((a) => ({ ...a, alamat: e.target.value }))} />
-        <input placeholder="Lat (opsional)" inputMode="decimal" value={add.lat} onChange={(e) => setAdd((a) => ({ ...a, lat: e.target.value }))} />
-        <input placeholder="Long (opsional)" inputMode="decimal" value={add.lng} onChange={(e) => setAdd((a) => ({ ...a, lng: e.target.value }))} />
-        <Button icon="plus">Tambah ruta</Button>
-      </form>
       {rows && rows.length > 0 && (
         <div className="search" style={{ margin: '2px 0 10px' }}>
           <Icon name="search" size={18} /><input placeholder="Cari ruta (no urut, nama, alamat)…" value={rq} onChange={(e) => setRq(e.target.value)} />
         </div>
       )}
-      {!rows ? <Loading /> : (
+      {!rows ? <Loading /> : !rows.length ? (
+        <Empty icon="map" title="Belum ada ruta terpilih">Pilih sampel dari kolom <b>Pemutakhiran</b> dulu, atau tambah ruta manual di sana.</Empty>
+      ) : (
         <div className="table-wrap tall">
           <table className="table compact">
             <thead><tr><th>No</th><th>Nama KRT</th><th>Alamat</th><th>Koordinat</th><th>Status</th><th /></tr></thead>
@@ -567,30 +453,124 @@ function RutaEditor({ nks, onClose }) {
   );
 }
 
-// Read-only view of the Pemutakhiran (30 titik) for one NKS + selected triwulan.
-function UpdatingViewer({ nks, tahun, tw, onClose }) {
+// Pemutakhiran editor: the 30 titik for one NKS + quarter — import, add a ruta,
+// and pick the collection sample (10 of 30). The picked/added ruta go to Pendataan.
+function PemutakhiranEditor({ nks, tahun, tw, onClose }) {
   const toast = useToast();
-  const [rows, setRows] = useState(null);
+  const [uq, setUq] = useState({ tahun, tw });
+  const [updRows, setUpdRows] = useState(null);
   const [rq, setRq] = useState('');
-  useEffect(() => {
-    supabase.from('updating').select('no_urut, nama_krt, alamat, latitude, longitude, active')
-      .eq('nks', nks.nks).eq('tahun', tahun).eq('triwulan', tw).order('no_urut')
-      .then(({ data, error }) => { if (error) toast(errMsg(error), 'err'); setRows(data || []); });
-  }, [nks.nks, tahun, tw]); // eslint-disable-line
-  const active = (rows || []).filter((r) => r.active).length;
-  const filtered = (rows || []).filter((r) => !rq || `${r.no_urut} ${r.nama_krt} ${r.alamat || ''}`.toLowerCase().includes(rq.toLowerCase()));
+  const [ubusy, setUbusy] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [selectedSamples, setSelectedSamples] = useState({});   // no_urut -> { jenis }
+  const [add, setAdd] = useState({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' });
+
+  async function load() {
+    setUpdRows(null); setPicking(false);
+    const { data, error } = await supabase.from('updating')
+      .select('no_urut, nama_krt, alamat, latitude, longitude, active')
+      .eq('tahun', uq.tahun).eq('triwulan', uq.tw).eq('nks', nks.nks).order('no_urut');
+    if (error) toast(errMsg(error), 'err');
+    setUpdRows(data || []);
+  }
+  useEffect(() => { load(); }, [uq.tahun, uq.tw]); // eslint-disable-line
+
+  async function onImportUpdating(e) {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    setUbusy(true);
+    try {
+      const { rows: raw } = await readTable(f);
+      const parsed = raw.map((r) => {
+        let no = cell(pick(r, A.no_urut));
+        if (!no) { const c = cell(pick(r, A.code)); if (c.includes('-')) { const m = c.split('-').pop().trim().match(/^\d+/); if (m) no = m[0]; } }
+        return { no_urut: padCode(no, 3), nama_krt: cell(pick(r, A.nama_krt)),
+                 alamat: cell(pick(r, A.alamat)) || null, latitude: numOrNull(pick(r, A.lat)), longitude: numOrNull(pick(r, A.lng)) };
+      }).filter((r) => /^\d{3}$/.test(r.no_urut));
+      if (!parsed.length) { setUbusy(false); return toast('Tidak ada baris bernomor — cek kolom codeIdentity atau No Urut', 'err'); }
+      const uniq = Object.values(Object.fromEntries(parsed.map((r) => [r.no_urut, r])));   // last wins on dup
+      const payload = uniq.map((r) => ({ tahun: uq.tahun, triwulan: uq.tw, nks: nks.nks, active: true, ...r }));
+      for (let i = 0; i < payload.length; i += 500) {
+        const { error } = await supabase.from('updating').upsert(payload.slice(i, i + 500), { onConflict: 'tahun,triwulan,nks,no_urut' });
+        if (error) { setUbusy(false); return toast(errMsg(error), 'err'); }
+      }
+      toast(`${payload.length} titik pemutakhiran disimpan (TW ${TRIWULAN[uq.tw - 1]} ${uq.tahun})`, 'ok');
+      load();
+    } catch (err) { toast(`Berkas tidak terbaca: ${errMsg(err)}`, 'err'); }
+    setUbusy(false);
+  }
+
+  async function create() {
+    const no = padCode(add.no_urut, 3);
+    if (!/^\d{3}$/.test(no)) return toast('No urut 3 digit', 'err');
+    const { error } = await supabase.from('ruta').insert({ nks: nks.nks, no_urut: no, nama_krt: add.nama_krt.trim(), alamat: add.alamat.trim() || null, latitude: numOrNull(add.lat), longitude: numOrNull(add.lng) });
+    if (error) return toast(/duplicate/i.test(error.message) ? 'No urut sudah ada (lihat di Pendataan)' : errMsg(error), 'err');
+    setAdd({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' });
+    toast('Ruta ditambahkan ke Pendataan', 'ok');
+  }
+
+  async function enterPick() {
+    const { data: rt } = await supabase.from('ruta').select('no_urut, jenis_sampel, active').eq('nks', nks.nks);
+    const cur = {};
+    (rt || []).filter((r) => r.active).forEach((r) => { cur[r.no_urut] = { jenis: r.jenis_sampel || 'utama' }; });
+    setSelectedSamples(cur); setPicking(true);
+  }
+  async function saveSelection() {
+    const chosen = (updRows || []).filter((u) => selectedSamples[u.no_urut]);
+    if (!chosen.length) return toast('Pilih minimal satu ruta', 'err');
+    setUbusy(true);
+    const payload = chosen.map((u) => ({ nks: nks.nks, no_urut: u.no_urut, nama_krt: u.nama_krt, alamat: u.alamat || null,
+      latitude: u.latitude, longitude: u.longitude, jenis_sampel: selectedSamples[u.no_urut].jenis, active: true }));
+    const up = await supabase.from('ruta').upsert(payload, { onConflict: 'nks,no_urut' });
+    if (up.error) { setUbusy(false); return toast(errMsg(up.error), 'err'); }
+    const keep = chosen.map((u) => u.no_urut);
+    const off = await supabase.from('ruta').update({ active: false }).eq('nks', nks.nks).eq('active', true).not('no_urut', 'in', `(${keep.join(',')})`);
+    if (off.error) { setUbusy(false); return toast(errMsg(off.error), 'err'); }
+    setUbusy(false); setPicking(false); toast(`${chosen.length} sampel terpilih disimpan ke Pendataan`, 'ok');
+  }
+
+  const active = (updRows || []).filter((r) => r.active).length;
+  const filtered = (updRows || []).filter((r) => !rq || `${r.no_urut} ${r.nama_krt} ${r.alamat || ''}`.toLowerCase().includes(rq.toLowerCase()));
+
   return (
     <Modal open wide title={`Pemutakhiran · NKS ${nks.nks} ${nks.desa || ''}`} onClose={onClose} footer={<Button onClick={onClose}>Selesai</Button>}>
       <div className="upd-bar">
         <div className="upd-when">
-          <span className="upd-lbl"><Icon name="nav" size={16} /> Triwulan {TRIWULAN[tw - 1]} {tahun}</span>
-          <span className="muted">{rows == null ? '…' : `${rows.length} titik${rows.length && active !== rows.length ? ` · ${active} aktif` : ''}`}</span>
+          <span className="upd-lbl"><Icon name="nav" size={16} /> Pemutakhiran (30)</span>
+          <select value={uq.tw} onChange={(e) => setUq((x) => ({ ...x, tw: Number(e.target.value) }))}>
+            {[1, 2, 3, 4].map((t) => <option key={t} value={t}>Triwulan {TRIWULAN[t - 1]}</option>)}
+          </select>
+          <input className="upd-year" inputMode="numeric" maxLength={4} value={uq.tahun}
+                 onChange={(e) => setUq((x) => ({ ...x, tahun: Number(e.target.value) || x.tahun }))} />
+          <span className="muted">{updRows == null ? '…' : `${updRows.length} titik${updRows.length && active !== updRows.length ? ` · ${active} aktif` : ''}`}</span>
         </div>
+        <label className={`btn btn-ghost ${ubusy ? 'disabled' : ''}`}>
+          <Icon name="upload" size={18} /><span>{ubusy ? 'Mengimpor…' : 'Impor 30 (pemutakhiran)'}</span>
+          <input type="file" accept=".xlsx,.csv" hidden disabled={ubusy} onChange={onImportUpdating} />
+        </label>
       </div>
-      {!rows ? <Loading /> : !rows.length ? (
-        <Empty icon="inbox" title="Belum ada data Pemutakhiran">
-          Belum ada 30 titik untuk Triwulan {TRIWULAN[tw - 1]} {tahun}. Impor lewat kolom <b>Pendataan</b> (tombol “Impor 30”) atau menu <b>Ruta → Impor Pemutakhiran</b>.
-        </Empty>
+      <p className="hint" style={{ marginTop: 0, justifyContent: 'flex-start' }}>
+        Berkas Wilkerstat per SLS (kolom <b>codeIdentity · Nama Keluarga · Alamat · longitude · latitude</b>). Dipakai PPL/PML di menu <b>Pemutakhiran</b>. Impor ulang memperbarui titik yang sama.
+      </p>
+
+      <form className="addbar" onSubmit={(e) => { e.preventDefault(); create(); }}>
+        <input placeholder="No urut (002)" inputMode="numeric" maxLength={3} value={add.no_urut} onChange={(e) => setAdd((a) => ({ ...a, no_urut: e.target.value }))} />
+        <input placeholder="Nama KRT" value={add.nama_krt} onChange={(e) => setAdd((a) => ({ ...a, nama_krt: e.target.value }))} />
+        <input placeholder="Alamat (opsional)" value={add.alamat} onChange={(e) => setAdd((a) => ({ ...a, alamat: e.target.value }))} />
+        <input placeholder="Lat (opsional)" inputMode="decimal" value={add.lat} onChange={(e) => setAdd((a) => ({ ...a, lat: e.target.value }))} />
+        <input placeholder="Long (opsional)" inputMode="decimal" value={add.lng} onChange={(e) => setAdd((a) => ({ ...a, lng: e.target.value }))} />
+        <Button icon="plus">Tambah ruta</Button>
+      </form>
+      <p className="hint" style={{ marginTop: 0, justifyContent: 'flex-start' }}>“Tambah ruta” menambah ruta Pendataan (muncul di kolom Pendataan).</p>
+
+      <div style={{ margin: '0 0 12px' }}>
+        <Button variant="ghost" icon="check" disabled={!updRows?.length} onClick={picking ? () => setPicking(false) : enterPick}>
+          {picking ? 'Tutup pemilihan' : 'Pilih sampel dari Pemutakhiran (10 dari 30)'}
+        </Button>
+      </div>
+
+      {updRows == null ? <Loading /> : !updRows.length ? (
+        <Empty icon="inbox" title="Belum ada data Pemutakhiran">Impor 30 titik untuk Triwulan {TRIWULAN[uq.tw - 1]} {uq.tahun} di atas.</Empty>
       ) : (
         <>
           <div className="search" style={{ margin: '2px 0 10px' }}>
@@ -598,23 +578,30 @@ function UpdatingViewer({ nks, tahun, tw, onClose }) {
           </div>
           <div className="table-wrap tall">
             <table className="table compact">
-              <thead><tr><th>No</th><th>Nama KRT</th><th>Alamat</th><th>Koordinat</th><th>Status</th></tr></thead>
+              <thead><tr>{picking && <th>Pilih</th>}<th>No</th><th>Nama KRT</th><th>Alamat</th><th>Koordinat</th>{picking ? <th>Jenis</th> : <th>Status</th>}</tr></thead>
               <tbody>
-                {filtered.map((r) => (
-                  <tr key={r.no_urut} className={r.active ? '' : 'dim'}>
-                    <td className="mono">{r.no_urut}</td>
-                    <td>{r.nama_krt || '—'}</td>
-                    <td>{r.alamat || <span className="muted">—</span>}</td>
-                    <td><GoButton lat={r.latitude} lng={r.longitude} small /></td>
-                    <td>{r.active ? <span className="t-ok">Aktif</span> : <span className="muted">Nonaktif</span>}</td>
-                  </tr>
-                ))}
+                {filtered.map((u) => {
+                  const on = !!selectedSamples[u.no_urut];
+                  return (
+                    <tr key={u.no_urut} className={picking ? (on ? '' : 'dim') : (u.active ? '' : 'dim')}>
+                      {picking && <td><input type="checkbox" checked={on} onChange={(e) => setSelectedSamples((p) => { const n = { ...p }; if (e.target.checked) n[u.no_urut] = { jenis: 'utama' }; else delete n[u.no_urut]; return n; })} /></td>}
+                      <td className="mono">{u.no_urut}</td>
+                      <td>{u.nama_krt || '—'}</td>
+                      <td>{u.alamat || <span className="muted">—</span>}</td>
+                      <td><GoButton lat={u.latitude} lng={u.longitude} small /></td>
+                      {picking
+                        ? <td>{on && <select className="cellin sm" value={selectedSamples[u.no_urut].jenis} onChange={(e) => setSelectedSamples((p) => ({ ...p, [u.no_urut]: { jenis: e.target.value } }))}><option value="utama">Utama</option><option value="pengganti">Pengganti</option></select>}</td>
+                        : <td>{u.active ? <span className="t-ok">Aktif</span> : <span className="muted">Nonaktif</span>}</td>}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <p className="hint">Hanya menampilkan — ini daftar titik yang dilihat PPL/PML di menu Pemutakhiran. Untuk impor/ubah, gunakan kolom Pendataan.</p>
+          {picking && <div style={{ marginTop: 10 }}><Button busy={ubusy} icon="check" onClick={saveSelection}>Simpan terpilih ({Object.keys(selectedSamples).length}) ke Pendataan</Button></div>}
         </>
       )}
+      <p className="hint">Hanya titik yang dilihat PPL/PML di menu Pemutakhiran. Untuk mengubah hasil, buka kolom Pendataan.</p>
     </Modal>
   );
 }
