@@ -1,11 +1,7 @@
 // Read .xlsx / .csv into objects keyed by normalized header, and export CSV.
-// NOTE: we only use the default export (readXlsxFile). The named `readSheet`
-// export gets mangled by the production bundler and throws "z is not a function"
-// in the browser, so every reader here goes through readXlsxFile instead.
-import readXlsxFile from 'read-excel-file/browser';
-
-// readXlsxFile returns [{ sheet, data }]; pick the first sheet's grid (or a flat grid).
-const firstGrid = (sh) => (Array.isArray(sh) && sh[0] && Array.isArray(sh[0].data) ? sh[0].data : sh) || [];
+// Parsing uses exceljs (lazy-loaded) — the same library the honor export relies on.
+// We moved off read-excel-file because its browser build gets mangled by the
+// production bundler and throws "z is not a function" at runtime.
 
 export const norm = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -19,6 +15,44 @@ export function padCode(v, len) {
 }
 export const cell = (v) => (v === null || v === undefined ? '' : String(v).trim());
 
+// ---------- xlsx via exceljs ----------
+let _ExcelJS;
+async function xlsx() { _ExcelJS = _ExcelJS || (await import('exceljs')).default; return _ExcelJS; }
+
+// Flatten one cell to a primitive: handles rich text, hyperlinks, formulas, dates.
+const cellVal = (v) => {
+  if (v === null || v === undefined) return null;
+  if (v instanceof Date) return v;
+  if (typeof v === 'object') {
+    if (Array.isArray(v.richText)) return v.richText.map((t) => t.text).join('');
+    if ('text' in v) return v.text;
+    if ('result' in v) return v.result;
+    if ('error' in v) return null;
+    return String(v);
+  }
+  return v;
+};
+
+function sheetGrid(ws) {
+  const grid = [];
+  const cc = ws.columnCount || 0;
+  ws.eachRow({ includeEmpty: true }, (row) => {
+    const a = [];
+    for (let c = 1; c <= cc; c++) a.push(cellVal(row.getCell(c).value));
+    grid.push(a);
+  });
+  return grid;
+}
+
+/** Load every worksheet of a File as [{ sheet, data }] (data = 2-D array of cell values). */
+async function loadSheets(file) {
+  const ExcelJS = await xlsx();
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await file.arrayBuffer());
+  return wb.worksheets.map((ws) => ({ sheet: ws.name, data: sheetGrid(ws) }));
+}
+
+// ---------- csv ----------
 function parseCsv(text) {
   const firstLine = text.split(/\r?\n/, 1)[0];
   const delim = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
@@ -44,7 +78,7 @@ function parseCsv(text) {
 export async function readTable(file) {
   let grid;
   if (/\.csv$/i.test(file.name) || file.type === 'text/csv') grid = parseCsv((await file.text()).replace(/^﻿/, ''));
-  else grid = firstGrid(await readXlsxFile(file));
+  else grid = (await loadSheets(file))[0]?.data || [];
   if (!grid?.length) return { headers: [], rows: [] };
   const headers = grid[0].map(norm);
   const rows = grid.slice(1)
@@ -59,8 +93,8 @@ export async function readTable(file) {
  */
 export async function readTableFind(file, aliases = []) {
   let sheets;
-  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') sheets = [{ sheet: file.name, data: parseCsv((await file.text()).replace(/^\uFEFF/, '')) }];
-  else sheets = await readXlsxFile(file);
+  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') sheets = [{ sheet: file.name, data: parseCsv((await file.text()).replace(/^﻿/, '')) }];
+  else sheets = await loadSheets(file);
   let best = null;
   for (const { sheet, data } of sheets) {
     for (let i = 0; i < Math.min(25, data.length); i++) {
