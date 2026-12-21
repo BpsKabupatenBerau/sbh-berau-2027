@@ -113,7 +113,6 @@ export default function HonorDetail() {
     setBusy(true);
     try {
       const toSave = (items || []).filter((it) => dirtyIds.has(it.id)).map((it) => ({
-        id: it.id,
         kegiatan_id: it.kegiatan_id,
         petugas_id: it.petugas_id,
         urut: it.urut,
@@ -125,7 +124,7 @@ export default function HonorDetail() {
         asal_kec: it.asal_kec || null,
       }));
       if (toSave.length) {
-        const { error } = await supabase.from('honor_item').upsert(toSave, { onConflict: 'id' });
+        const { error } = await supabase.from('honor_item').upsert(toSave, { onConflict: 'kegiatan_id,petugas_id' });
         if (error) throw error;
       }
       setDirtyIds(new Set());
