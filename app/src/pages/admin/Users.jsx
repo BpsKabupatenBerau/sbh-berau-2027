@@ -160,7 +160,7 @@ export default function Users() {
                     <td className="mono">{p.username}</td>
                     <td><span className={`role role-${p.role}`}>{p.role.toUpperCase()}</span></td>
                     <td>{p.phone || <span className="muted">—</span>}</td>
-                    <td className="num">{nksCount[p.id] || (p.role === 'admin' ? '' : <span className="t-warn">0</span>)}</td>
+                    <td className="num">{nksCount[p.id] || (['ppl', 'pml'].includes(p.role) ? <span className="t-warn">0</span> : <span className="muted">—</span>)}</td>
                     <td>{p.active ? <span className="t-ok">Aktif</span> : <span className="muted">Nonaktif</span>}</td>
                     <td className="row-actions">
                       <button className="icon-btn" title="Ubah" onClick={() => setForm({ ...p, phone: p.phone || '' })}><Icon name="edit" size={18} /></button>

@@ -28,6 +28,9 @@ export default function SuratNomor() {
   const [rows, setRows] = useState(null);
   const [edit, setEdit] = useState({});          // user_id -> { nomor, tanggal }
   const [role, setRole] = useState('all');
+  const [fNo, setFNo] = useState('');
+  const [fUp, setFUp] = useState('');
+  const [fKantor, setFKantor] = useState('');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [gen, setGen] = useState(null);          // auto-fill dialog
@@ -62,7 +65,10 @@ export default function SuratNomor() {
 
   const list = useMemo(() => (rows || [])
     .filter((r) => role === 'all' || r.role === role)
-    .filter((r) => !q || `${r.full_name} ${r.username} ${r.no?.nomor || ''}`.toLowerCase().includes(q.toLowerCase())), [rows, role, q]);
+    .filter((r) => !fNo || (fNo === 'yes' ? !!r.no : !r.no))
+    .filter((r) => !fUp || (fUp === 'none' ? !r.up : r.up === fUp))
+    .filter((r) => !fKantor || (fKantor === 'yes' ? !!r.no?.di_kantor : !r.no?.di_kantor))
+    .filter((r) => !q || `${r.full_name} ${r.username} ${r.no?.nomor || ''}`.toLowerCase().includes(q.toLowerCase())), [rows, role, fNo, fUp, fKantor, q]);
   const val = (r, k) => (edit[r.id]?.[k] ?? (k === 'nomor' ? r.no?.nomor : r.no?.tanggal) ?? '');
   const set = (r, k, v) => setEdit((e) => ({ ...e, [r.id]: { nomor: val(r, 'nomor'), tanggal: val(r, 'tanggal'), ...e[r.id], [k]: v } }));
   const dirty = Object.keys(edit).length;
@@ -155,9 +161,27 @@ export default function SuratNomor() {
             </div>
             <label className="btn btn-ghost"><Icon name="upload" size={18} /><span>Impor Excel</span><input type="file" accept=".xlsx,.csv" hidden onChange={onImport} /></label>
           </>}>
-      <div className="toolbar">
+      <div className="toolbar" style={{ flexWrap: 'wrap' }}>
         <div className="seg">{[['all', 'Semua'], ['ppl', 'PPL'], ['pml', 'PML']].map(([k, l]) => <button key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{l}</button>)}</div>
+        <select className="fsel" value={fNo} onChange={(e) => setFNo(e.target.value)}>
+          <option value="">Semua Nomor</option>
+          <option value="yes">Sudah bernomor</option>
+          <option value="no">Belum bernomor</option>
+        </select>
+        <select className="fsel" value={fUp} onChange={(e) => setFUp(e.target.value)}>
+          <option value="">Semua Unggahan</option>
+          <option value="approved">Disetujui</option>
+          <option value="pending">Menunggu</option>
+          <option value="rejected">Ditolak</option>
+          <option value="none">Belum unggah</option>
+        </select>
+        <select className="fsel" value={fKantor} onChange={(e) => setFKantor(e.target.value)}>
+          <option value="">Semua (Kantor)</option>
+          <option value="yes">Sudah di kantor</option>
+          <option value="no">Belum di kantor</option>
+        </select>
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama atau nomor…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {(fNo || fUp || fKantor || q) && <button type="button" className="linkish reset-f" onClick={() => { setFNo(''); setFUp(''); setFKantor(''); setQ(''); }}>Reset</button>}
         <Button variant="ghost" icon="list" onClick={() => setGen({ pattern: `B-{n}/6405/KP.650/{mm}/{yyyy}`, start: '001', tanggal: '', overwrite: false })}>Isi berurutan</Button>
         <a className="linkish" href="./templates/template-nomor-surat.xlsx" download><Icon name="download" size={16} /> Template</a>
       </div>

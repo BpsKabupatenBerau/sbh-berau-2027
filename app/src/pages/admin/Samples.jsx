@@ -53,6 +53,10 @@ export default function Samples() {
   const [rutaCount, setRutaCount] = useState({});
   const [people, setPeople] = useState([]);
   const [q, setQ] = useState('');
+  const [fKec, setFKec] = useState('');
+  const [fKorlap, setFKorlap] = useState('');
+  const [fPml, setFPml] = useState('');
+  const [fPpl, setFPpl] = useState('');
   const [edit, setEdit] = useState(null);
   const [rutaOf, setRutaOf] = useState(null);
   const [updOf, setUpdOf] = useState(null);   // NKS whose Pemutakhiran (30) list to view
@@ -103,8 +107,14 @@ export default function Samples() {
 
   const name = (id) => { const p = people.find((x) => x.id === id); return p ? p.full_name || p.username : ''; };
   const byRole = (r) => people.filter((p) => p.role === r && p.active);
-  const list = useMemo(() => (nks || []).filter((n) => !q ||
-    `${n.nks} ${n.kecamatan} ${n.desa} ${name(n.korlap_id)} ${name(n.pml_id)} ${name(n.ppl_id)}`.toLowerCase().includes(q.toLowerCase())), [nks, q, people]); // eslint-disable-line
+  const kecOpts = useMemo(() => [...new Set((nks || []).map((n) => n.kecamatan).filter(Boolean))].sort(), [nks]);
+  const list = useMemo(() => (nks || [])
+    .filter((n) => !fKec || n.kecamatan === fKec)
+    .filter((n) => !fKorlap || n.korlap_id === fKorlap)
+    .filter((n) => !fPml || n.pml_id === fPml)
+    .filter((n) => !fPpl || n.ppl_id === fPpl)
+    .filter((n) => !q || `${n.nks} ${n.kecamatan} ${n.desa} ${name(n.korlap_id)} ${name(n.pml_id)} ${name(n.ppl_id)}`.toLowerCase().includes(q.toLowerCase())),
+    [nks, q, people, fKec, fKorlap, fPml, fPpl]); // eslint-disable-line
   const totalRuta = Object.values(rutaCount).reduce((a, b) => a + b, 0);
   const pg = usePaged(list);
 
@@ -264,16 +274,33 @@ export default function Samples() {
               <button className="menu-item danger" onClick={clearPendataan}><Icon name="x" size={18} /> Hapus semua Pendataan</button>
             </Menu>
           </>}>
-      <div className="toolbar">
+      <div className="toolbar" style={{ flexWrap: 'wrap' }}>
+        <select className="fsel" value={fKec} onChange={(e) => setFKec(e.target.value)}>
+          <option value="">Semua Kecamatan</option>
+          {kecOpts.map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <select className="fsel" value={fKorlap} onChange={(e) => setFKorlap(e.target.value)}>
+          <option value="">Semua Korlap</option>
+          {byRole('korlap').map((p) => <option key={p.id} value={p.id}>{p.full_name || p.username}</option>)}
+        </select>
+        <select className="fsel" value={fPml} onChange={(e) => setFPml(e.target.value)}>
+          <option value="">Semua PML</option>
+          {byRole('pml').map((p) => <option key={p.id} value={p.id}>{p.full_name || p.username}</option>)}
+        </select>
+        <select className="fsel" value={fPpl} onChange={(e) => setFPpl(e.target.value)}>
+          <option value="">Semua PPL</option>
+          {byRole('ppl').map((p) => <option key={p.id} value={p.id}>{p.full_name || p.username}</option>)}
+        </select>
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari NKS, desa, PML, PPL…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {(fKec || fKorlap || fPml || fPpl || q) && <button type="button" className="linkish reset-f" onClick={() => { setFKec(''); setFKorlap(''); setFPml(''); setFPpl(''); setQ(''); }}>Reset</button>}
         <a className="linkish" href="./templates/template-nks.xlsx" download><Icon name="download" size={16} /> Template NKS</a>
         <a className="linkish" href="./templates/template-ruta.xlsx" download><Icon name="download" size={16} /> Template Ruta</a>
       </div>
 
-      <div className="upd-bar">
-        <div className="upd-when">
-          <span className="upd-lbl"><Icon name="nav" size={16} /> Periode Pemutakhiran</span>
-          <select style={{ maxWidth: 160 }} value={uqp.tw} onChange={(e) => setUqp((x) => ({ ...x, tw: Number(e.target.value) }))}>
+      <div className="upd-bar" style={{ marginBottom: 14 }}>
+        <div className="upd-when" style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
+          <span className="upd-lbl" style={{ whiteSpace: 'nowrap' }}><Icon name="nav" size={16} /> Periode Pemutakhiran</span>
+          <select style={{ maxWidth: 160, width: 'auto' }} value={uqp.tw} onChange={(e) => setUqp((x) => ({ ...x, tw: Number(e.target.value) }))}>
             {[1, 2, 3, 4].map((t) => <option key={t} value={t}>Triwulan {TRIWULAN[t - 1]}</option>)}
           </select>
           <input className="upd-year" style={{ width: 90, flex: '0 0 auto' }} inputMode="numeric" maxLength={4} value={uqp.tahun}

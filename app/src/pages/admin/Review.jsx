@@ -141,13 +141,15 @@ export default function Review() {
     const qq = nksQ.trim();
     if (nksTied) {
       let codes = allowedNksCodes;
-      if (qq && !/^\d+$/.test(qq) && nksList.length) {
-        const ids = staffMatch(qq);
-        const byName = nksList.filter((n) => ids.includes(n.ppl_id) || ids.includes(n.pml_id) || ids.includes(n.korlap_id)).map((n) => n.nks);
-        codes = codes ? codes.filter((c) => byName.includes(c)) : byName;
-      }
       if (codes) { if (!codes.length) { setItems([]); setTotal(0); return; } q = q.in('nks', codes); }
-      if (qq && /^\d+$/.test(qq)) q = q.ilike('nks', `${qq}%`);
+      if (qq && /^\d+$/.test(qq)) {
+        q = q.ilike('nks', `${qq}%`);
+      } else if (qq) {
+        // Filter strictly by uploader so searching a PML name only shows that PML's own uploads.
+        const ids = staffMatch(qq);
+        if (!ids.length) { setItems([]); setTotal(0); return; }
+        q = q.in('user_id', ids);
+      }
     } else {
       let ids = allowedUserIds;
       if (qq) { const m = staffMatch(qq); ids = ids ? ids.filter((i) => m.includes(i)) : m; }
@@ -180,9 +182,10 @@ export default function Review() {
 
   async function openHist(u) {
     setHist({ id: u.id, events: null });
-    const { data } = await supabase.from('upload_events')
+    const { data, error } = await supabase.from('upload_events')
       .select('event, status, note, file_path, created_at, actor:actor_id(full_name, username), uploader:user_id(full_name, username)')
       .eq('upload_id', u.id).order('created_at', { ascending: true }).order('id', { ascending: true });
+    if (error) toast(errMsg(error), 'err');
     setHist((h) => (h && h.id === u.id ? { ...h, events: data || [] } : h));
   }
 

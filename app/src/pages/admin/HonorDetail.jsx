@@ -21,9 +21,12 @@ async function suggest(k, items, petugas) {
     supabase.from('uploads').select('user_id, kind, status, nks, ruta_id, period_part').in('user_id', uids)
       .eq('period_year', k.tahun).eq('period_month', k.bulan).in('kind', ['kunjungan', 'pengawasan', 'surat_tugas']).limit(20000),
   ]);
-  const ruta = await supabase.from('ruta').select('id, nks, active').limit(10000);
+  const nksCodes = [...new Set((nks.data || []).filter((n) => uids.includes(n.ppl_id) || uids.includes(n.pml_id)).map((n) => n.nks))];
+  const ruta = nksCodes.length
+    ? await supabase.from('ruta').select('id, nks, active').in('nks', nksCodes).eq('active', true)
+    : { data: [] };
   const rutaPerNks = {};
-  (ruta.data || []).filter((r) => r.active !== false).forEach((r) => { rutaPerNks[r.nks] = (rutaPerNks[r.nks] || 0) + 1; });
+  (ruta.data || []).forEach((r) => { rutaPerNks[r.nks] = (rutaPerNks[r.nks] || 0) + 1; });
   const out = {};
   for (const it of items) {
     const uid = petugas[it.petugas_id]?.user_id;
@@ -65,6 +68,8 @@ export default function HonorDetail() {
   const [q, setQ] = useState('');
   const [pph, setPph] = useState('');
   const [delK, setDelK] = useState(false);
+  const [dirtyIds, setDirtyIds] = useState(new Set());
+  const [confirmNotif, setConfirmNotif] = useState(false);
 
   async function load() {
     const [a, b, c, d] = await Promise.all([
@@ -74,7 +79,7 @@ export default function HonorDetail() {
       supabase.from('profiles').select('id, full_name, username, role'),
     ]);
     if (a.error) { toast(errMsg(a.error), 'err'); return; }
-    setK(a.data); setItems(b.data || []);
+    setK(a.data); setItems(b.data || []); setDirtyIds(new Set());
     setPetugas(Object.fromEntries((c.data || []).map((p) => [p.id, p])));
     setPeople(Object.fromEntries((d.data || []).map((p) => [p.id, p])));
   }
@@ -91,22 +96,59 @@ export default function HonorDetail() {
   const tot = useMemo(() => (items || []).reduce((a, it) => ({ n: a.n + 1, ok: a.ok + (it.eligible ? 1 : 0), b: a.b + bruto(it), p: a.p + (Number(it.pph21) || 0), t: a.t + neto(it), te: a.te + (it.eligible ? neto(it) : 0) }),
     { n: 0, ok: 0, b: 0, p: 0, t: 0, te: 0 }), [items]);
 
-  async function patch(it, change) {
+  function patch(it, change) {
     setItems((x) => x.map((y) => (y.id === it.id ? { ...y, ...change } : y)));
-    const { error } = await supabase.from('honor_item').update(change).eq('id', it.id);
-    if (error) { toast(errMsg(error), 'err'); load(); }
+    setDirtyIds((d) => { const n = new Set(d); n.add(it.id); return n; });
   }
-  async function patchMany(list, change) {
+  function patchMany(list, change) {
     if (!list.length) return;
     const ids = new Set(list.map((x) => x.id));
     setItems((x) => x.map((y) => (ids.has(y.id) ? { ...y, ...(typeof change === 'function' ? change(y) : change) } : y)));
-    if (typeof change === 'function') {
-      const res = await Promise.all(list.map((it) => supabase.from('honor_item').update(change(it)).eq('id', it.id)));
-      const err = res.find((r) => r.error)?.error; if (err) { toast(errMsg(err), 'err'); load(); }
-    } else {
-      const { error } = await supabase.from('honor_item').update(change).in('id', [...ids]);
-      if (error) { toast(errMsg(error), 'err'); load(); }
+    setDirtyIds((d) => { const n = new Set(d); ids.forEach((id2) => n.add(id2)); return n; });
+  }
+  const linkedUids = useMemo(() => [...new Set((items || []).map((it) => petugas[it.petugas_id]?.user_id).filter(Boolean))], [items, petugas]);
+  const unlinkedCount = useMemo(() => (items || []).filter((it) => !petugas[it.petugas_id]?.user_id).length, [items, petugas]);
+
+  async function saveAll(sendNotif = false) {
+    setBusy(true);
+    try {
+      const toSave = (items || []).filter((it) => dirtyIds.has(it.id)).map((it) => ({
+        id: it.id,
+        kegiatan_id: it.kegiatan_id,
+        petugas_id: it.petugas_id,
+        urut: it.urut,
+        honor_ob: Number(it.honor_ob) || 0,
+        volume: Number(it.volume) || 0,
+        pph21: Number(it.pph21) || 0,
+        eligible: !!it.eligible,
+        asal_kel: it.asal_kel || null,
+        asal_kec: it.asal_kec || null,
+      }));
+      if (toSave.length) {
+        const { error } = await supabase.from('honor_item').upsert(toSave, { onConflict: 'id' });
+        if (error) throw error;
+      }
+      setDirtyIds(new Set());
+      if (sendNotif) {
+        if (!linkedUids.length) {
+          toast('Perubahan disimpan, tetapi tidak ada petugas yang terhubung ke akun aplikasi.', 'err');
+        } else {
+          const { data: sent, error: nErr } = await supabase.rpc('notify_honor', {
+            p_kegiatan_id: Number(id),
+            p_user_ids: linkedUids,
+            p_message: `Honor "${k.judul}" sedang dalam proses pencairan.`,
+          });
+          if (nErr) throw nErr;
+          toast(`${toSave.length ? `${toSave.length} baris disimpan & ` : ''}Notifikasi dikirim ke ${sent || linkedUids.length} petugas`, 'ok');
+        }
+      } else {
+        toast(toSave.length ? `${toSave.length} baris perubahan disimpan` : 'Tidak ada perubahan untuk disimpan', 'ok');
+      }
+      setConfirmNotif(false);
+    } catch (e) {
+      toast(errMsg(e), 'err');
     }
+    setBusy(false);
   }
   async function remove(it) {
     const { error } = await supabase.from('honor_item').delete().eq('id', it.id);
@@ -191,6 +233,17 @@ export default function HonorDetail() {
         <span className="inline-field">PPh 21 <input value={pph} onChange={(e) => setPph(e.target.value)} placeholder="%" inputMode="decimal" />%
           <Button variant="ghost" disabled={pph === ''} onClick={() => patchMany(items, (it) => ({ pph21: Math.round(bruto(it) * (Number(pph.replace(',', '.')) || 0) / 100) }))}>Terapkan</Button></span>
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama, jabatan, bank…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      </div>
+      <div className="toolbar" style={{ marginTop: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <div className="hint" style={{ margin: 0, justifyContent: 'flex-start' }}>
+          {dirtyIds.size > 0
+            ? <span className="t-warn"><b>{dirtyIds.size} baris</b> belum disimpan.</span>
+            : <span>Semua perubahan sudah tersimpan.</span>}
+        </div>
+        <div className="btn-row">
+          <Button variant="ghost" icon="check" busy={busy} disabled={!dirtyIds.size} onClick={() => saveAll(false)}>Simpan Saja</Button>
+          <Button icon="send" busy={busy} disabled={!items.length} onClick={() => setConfirmNotif(true)}>Simpan dan Kirim Notifikasi</Button>
+        </div>
       </div>
       <p className="hint" style={{ justifyContent: 'flex-start' }}>Nilai satuan ({unitLabel}) disetel sekali di <b>Kepala surat</b> dan berlaku untuk semua petugas. Bruto = nilai satuan × {showVol ? volLabel.toLowerCase() : '1'}.{showAsal ? ' Isi asal kel/kampung & kecamatan per petugas.' : ''}</p>
       {sug && <p className="hint" style={{ justifyContent: 'flex-start' }}>Saran: layak bila semua foto {k.jabatan === 'PML' ? 'pengawasan' : 'pendataan'} bulan {BULAN_FULL[(k.bulan || 1) - 1]} disetujui dan surat tugas bulan itu disetujui. Petugas yang belum terhubung ke akun aplikasi tidak bisa dinilai.</p>}
@@ -283,6 +336,14 @@ export default function HonorDetail() {
             <label>Tahun<input value={head.tahun || ''} inputMode="numeric" onChange={(e) => setHead((h) => ({ ...h, tahun: e.target.value }))} /></label>
           </div>
         )}
+      </Modal>
+      <Modal open={confirmNotif} title="Kirim notifikasi honor?" onClose={() => setConfirmNotif(false)}
+             footer={<div className="btn-row" style={{ flex: 1 }}>
+               <Button variant="ghost" onClick={() => setConfirmNotif(false)}>Batal</Button>
+               <Button icon="send" busy={busy} onClick={() => saveAll(true)}>Ya, Simpan &amp; Kirim</Button>
+             </div>}>
+        <p>Semua perubahan honor ({dirtyIds.size} baris belum disimpan) akan disimpan sekaligus, lalu notifikasi bahwa honor sedang diproses akan dikirim ke <b>{linkedUids.length} petugas</b> (PPL/PML) yang terhubung ke akun aplikasi.</p>
+        {unlinkedCount > 0 && <p className="hint t-warn" style={{ justifyContent: 'flex-start' }}>{unlinkedCount} petugas belum terhubung ke akun aplikasi dan tidak akan menerima notifikasi.</p>}
       </Modal>
       <Modal open={delK} title="Hapus kegiatan honor?" onClose={() => setDelK(false)}
              footer={<div className="btn-row" style={{ flex: 1 }}><Button variant="ghost" onClick={() => setDelK(false)}>Batal</Button><Button variant="danger" onClick={deleteKegiatan}>Hapus</Button></div>}>

@@ -29,16 +29,23 @@ export default function Honor() {
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    const [k, it, p, pr] = await Promise.all([
+    const [k, sumRes, p, pr] = await Promise.all([
       supabase.from('honor_kegiatan').select('*').order('created_at', { ascending: false }),
-      supabase.from('honor_item').select('kegiatan_id, honor_ob, volume, pph21, eligible').limit(20000),
+      supabase.rpc('honor_summary'),
       supabase.from('honor_petugas').select('*').order('nama'),
       supabase.from('profiles').select('id, full_name, username, role, active'),
     ]);
-    const err = k.error || it.error || p.error;
+    const err = k.error || p.error;
     if (err) toast(errMsg(err), 'err');
     const s = {};
-    (it.data || []).forEach((x) => { const a = (s[x.kegiatan_id] ||= { n: 0, ok: 0, total: 0 }); a.n++; if (x.eligible) a.ok++; a.total += neto(x); });
+    if (!sumRes.error && Array.isArray(sumRes.data)) {
+      sumRes.data.forEach((x) => { s[x.kegiatan_id] = { n: Number(x.n) || 0, ok: Number(x.ok) || 0, total: Number(x.total) || 0 }; });
+    } else {
+      // Fallback if 024_honor_notif.sql has not been executed yet
+      const it = await supabase.from('honor_item').select('kegiatan_id, honor_ob, volume, pph21, eligible').limit(20000);
+      if (it.error) toast(errMsg(it.error), 'err');
+      (it.data || []).forEach((x) => { const a = (s[x.kegiatan_id] ||= { n: 0, ok: 0, total: 0 }); a.n++; if (x.eligible) a.ok++; a.total += neto(x); });
+    }
     setKeg(k.data || []); setSums(s); setPet(p.data || []); setPeople(pr.data || []);
   }
   useEffect(() => { load(); }, []); // eslint-disable-line
@@ -74,6 +81,7 @@ export default function Honor() {
   async function savePetugas() {
     setBusy(true);
     const row = { nama: pform.nama.trim(), jabatan: pform.jabatan || null,
+                  asal_kel: pform.asal_kel?.trim() || null, asal_kec: pform.asal_kec?.trim() || null, korwil: pform.korwil?.trim() || null,
                   bank: pform.bank || null, norek: String(pform.norek || '').replace(/\s+/g, '') || null,
                   user_id: pform.user_id || null, updated_at: new Date().toISOString() };
     const { error } = pform.id ? await supabase.from('honor_petugas').update(row).eq('id', pform.id) : await supabase.from('honor_petugas').insert(row);
@@ -136,7 +144,7 @@ export default function Honor() {
       </div>
 
       {!keg ? <Loading /> : tab === 'kegiatan' ? (
-        !keg.length ? <Empty icon="coins" title="Belum ada kegiatan honor">Isi dulu database rekening, lalu buat kegiatan baru.</Empty> : (
+        !keg.length ? <Empty icon="coins" title="Belum ada kegiatan honor">Isi dulu database rekening, lalu buat kegiatan baru.<div style={{ marginTop: 12 }}><Button icon="plus" onClick={newKegiatan}>Kegiatan baru</Button></div></Empty> : (
           <Card className="list">
             {keg.map((k) => {
               const s = sums[k.id] || { n: 0, ok: 0, total: 0 };
@@ -217,7 +225,7 @@ export default function Honor() {
                 <option value="">— tidak terhubung —</option>
                 {people.filter((p) => p.role === 'ppl' || p.role === 'pml').map((p) => <option key={p.id} value={p.id}>{p.full_name} ({p.username})</option>)}
               </select></label>
-            {[['nama', 'Nama'], ['jabatan', 'Jabatan'], ['bank', 'Bank'], ['norek', 'No. rekening']].map(([k, l]) => (
+            {[['nama', 'Nama'], ['jabatan', 'Jabatan'], ['asal_kel', 'Asal kel/kampung'], ['asal_kec', 'Asal kecamatan'], ['korwil', 'Korwil'], ['bank', 'Bank'], ['norek', 'No. rekening']].map(([k, l]) => (
               <label key={k}>{l}<input value={pform[k] || ''} inputMode={k === 'norek' ? 'numeric' : undefined} onChange={(e) => setPform((f) => ({ ...f, [k]: e.target.value }))} /></label>
             ))}
           </div>

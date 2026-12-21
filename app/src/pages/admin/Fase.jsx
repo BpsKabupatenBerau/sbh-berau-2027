@@ -32,7 +32,7 @@ export default function Fase() {
 
     return (
         <Page title="Fase Bulan" subtitle="Atur fase aktif per bulan untuk PPL & PML">
-            <div className="weekpick monthpick">
+            <div className="weekpick monthpick" style={{ marginBottom: 14 }}>
                 <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, -1))} aria-label="Bulan sebelumnya"><Icon name="left" /></button>
                 <div className="weekpick-mid"><b>{monthLabel(ym.year, ym.month)}</b><span>Triwulan {TRIWULAN[triwulanOf(ym.month) - 1]}</span></div>
                 <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, 1))} aria-label="Bulan berikutnya"><Icon name="right" /></button>

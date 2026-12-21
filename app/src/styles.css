@@ -369,9 +369,15 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .cmp-pdf-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .cmp-pdf-wrap iframe { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 8px; background: #fff; }
 .cmp-open { color: #cdd7e1; text-align: center; font-size: 12.5px; }
-.notif { position: relative; padding-right: 36px; }
-.notif-x { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: inline-flex; background: transparent; border: 0; color: inherit; cursor: pointer; opacity: .55; padding: 4px; }
+.notif { position: relative; padding-right: 40px; }
+.notif-tx { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.notif-honor { background: #fff8e6; border-color: #f0d58c; color: #704f00; }
+.notif-perm { align-self: flex-start; border: 1px solid currentColor; background: transparent; color: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; }
+.notif-x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: inline-flex; background: transparent; border: 0; color: inherit; cursor: pointer; opacity: .65; padding: 8px; }
 .notif-x:hover { opacity: 1; }
+@media (max-width: 640px) {
+  .notif { margin: 8px 12px 0; font-size: 13.5px; line-height: 1.35; }
+}
 /* upload history timeline */
 .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .timeline li { padding: 8px 10px; border-left: 3px solid var(--brand); background: var(--brand-ll); border-radius: var(--r-sm); display: flex; flex-direction: row; align-items: flex-start; gap: 10px; }
@@ -510,6 +516,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .sb-sec { display: none; }
 @media (min-width: 960px) { .sb-sec { display: block; } }
 .role-pengolahan { background: #e3f5ec; color: #11683f; }
+.role-korlap { background: #e4f0fb; color: #145a96; }
 .check { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; font-size: 14px; color: var(--ink-2); cursor: pointer; }
 .check input { width: 18px; height: 18px; }
 .inline { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; font-size: 13.5px; color: var(--ink-2); }

@@ -115,15 +115,37 @@ function QueueBanner() {
   );
 }
 
-/** Coalesced in-app notifications: korlap (files to review) and PPL/PML (files reviewed). Polls every 45s. */
+/** Coalesced in-app notifications: korlap (files to review), PPL/PML (files reviewed & honor in progress). Polls every 45s. */
 function NotifBanner() {
   const { uid, profile } = useAuth();
   const nav = useNavigate();
   const [notifs, setNotifs] = useState([]);
+  const [seenNative, setSeenNative] = useState(() => new Set());
+  const [perm, setPerm] = useState(() => (typeof Notification !== 'undefined' ? Notification.permission : 'denied'));
   const load = useCallback(async () => {
     if (!uid) return;
     const { data } = await supabase.from('notifications').select('*').eq('user_id', uid).eq('seen', false).order('updated_at', { ascending: false });
-    setNotifs(data || []);
+    const rows = data || [];
+    setNotifs(rows);
+    // Fire a native mobile/browser notification once per unread honor alert when permission is granted.
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      rows.filter((n) => n.kind === 'honor').forEach((n) => {
+        const key = `${n.id}:${n.updated_at || n.count}`;
+        setSeenNative((prev) => {
+          if (prev.has(key)) return prev;
+          try {
+            new Notification('SPKRT 2027 · Info Honor', {
+              body: n.message || 'Honor Anda sedang dalam proses pencairan.',
+              icon: './icons/icon-192.png',
+              tag: `honor-${n.id}`,
+            });
+          } catch { /* ignore on restricted mobile browsers */ }
+          const next = new Set(prev);
+          next.add(key);
+          return next;
+        });
+      });
+    }
   }, [uid]);
   useEffect(() => {
     load();
@@ -133,15 +155,28 @@ function NotifBanner() {
     return () => { clearInterval(t); window.removeEventListener('online', online); };
   }, [load]);
 
+  const askPerm = async (e) => {
+    e.stopPropagation();
+    if (typeof Notification === 'undefined') return;
+    try { setPerm(await Notification.requestPermission()); } catch { /* ignore */ }
+  };
+
   const dismiss = (n) => { setNotifs((x) => x.filter((m) => m.id !== n.id)); supabase.from('notifications').update({ seen: true }).eq('id', n.id).then(() => {}); };
-  const open = (n) => { dismiss(n); nav(n.kind === 'review_due' ? '/verifikasi' : (profile.role === 'ppl' ? '/status' : '/')); };
+  const open = (n) => { dismiss(n); nav(n.kind === 'review_due' ? '/verifikasi' : n.kind === 'honor' ? '/' : (profile.role === 'ppl' ? '/status' : '/')); };
 
   return notifs.map((n) => (
-    <div key={n.id} className="alert alert-info click notif" onClick={() => open(n)}>
-      <Icon name={n.kind === 'review_due' ? 'shield' : 'clock'} />
-      <span>{n.kind === 'review_due'
+    <div key={n.id} className={`alert alert-info click notif${n.kind === 'honor' ? ' notif-honor' : ''}`} onClick={() => open(n)}>
+      <Icon name={n.kind === 'review_due' ? 'shield' : n.kind === 'honor' ? 'coins' : 'clock'} />
+      <span className="notif-tx">{n.kind === 'review_due'
         ? <><b>{n.count} berkas baru</b> menunggu diverifikasi. Ketuk untuk membuka Verifikasi.</>
-        : <><b>{n.count} berkas Anda</b> telah diverifikasi{n.rejected ? ` (${n.rejected} ditolak)` : ''}. Ketuk untuk melihat.</>}
+        : n.kind === 'honor'
+          ? <>
+              {n.message || <><b>Honor Anda</b> sedang dalam proses pencairan.</>}
+              {perm === 'default' && (
+                <button type="button" className="notif-perm" onClick={askPerm}>Aktifkan notif HP</button>
+              )}
+            </>
+          : <><b>{n.count} berkas Anda</b> telah diverifikasi{n.rejected ? ` (${n.rejected} ditolak)` : ''}. Ketuk untuk melihat.</>}
       </span>
       <button className="notif-x" aria-label="Tutup" onClick={(e) => { e.stopPropagation(); dismiss(n); }}><Icon name="x" size={16} /></button>
     </div>

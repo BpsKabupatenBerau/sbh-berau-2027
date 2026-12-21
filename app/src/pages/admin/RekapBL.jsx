@@ -37,6 +37,7 @@ export default function RekapBL() {
   const [nks, setNks] = useState([]);
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState('all');
+  const [fKec, setFKec] = useState('');
   const [q, setQ] = useState('');
   const [plan, setPlan] = useState(null);   // pending bulk upload
   const [prog, setProg] = useState(null);
@@ -57,10 +58,13 @@ export default function RekapBL() {
   const byRuta = useMemo(() => new Map((rows || []).map((x) => [x.ruta_id, x])), [rows]);
   const rutaKey = useMemo(() => new Map((ruta || []).map((r) => [`${r.nks}|${r.no_urut}`, r])), [ruta]);
   const desa = useMemo(() => Object.fromEntries(nks.map((n) => [n.nks, n.desa])), [nks]);
+  const kecMap = useMemo(() => Object.fromEntries(nks.map((n) => [n.nks, n.kecamatan])), [nks]);
+  const kecOpts = useMemo(() => [...new Set(nks.map((n) => n.kecamatan).filter(Boolean))].sort(), [nks]);
 
   const list = useMemo(() => (ruta || []).filter((r) => r.active !== false).map((r) => ({ r, b: byRuta.get(r.id) }))
+    .filter(({ r }) => !fKec || kecMap[r.nks] === fKec)
     .filter(({ b }) => filter === 'all' || (filter === 'none' ? !b : filter === 'unchecked' ? b && !b.pml_checked : b?.pml_status === filter))
-    .filter(({ r }) => !q || `${r.nks} ${r.nama_krt} ${desa[r.nks] || ''}`.toLowerCase().includes(q.toLowerCase())), [ruta, byRuta, filter, q, desa]);
+    .filter(({ r }) => !q || `${r.nks} ${r.nama_krt} ${desa[r.nks] || ''} ${kecMap[r.nks] || ''}`.toLowerCase().includes(q.toLowerCase())), [ruta, byRuta, filter, fKec, q, desa, kecMap]);
 
   const count = useMemo(() => {
     const c = { total: (ruta || []).filter((r) => r.active !== false).length, have: 0, unchecked: 0, ok: 0, masalah: 0 };
@@ -137,10 +141,17 @@ export default function RekapBL() {
         <Card className="kpi"><span>Sesuai</span><b className="t-ok">{count.ok || 0}</b></Card>
         <Card className={`kpi ${count.masalah ? 'kpi-alert' : ''}`}><span>Ada masalah</span><b className="t-err">{count.masalah || 0}</b></Card>
       </div>
-      <div className="toolbar">
+      <div className="toolbar" style={{ flexWrap: 'wrap' }}>
         <div className="seg">{[['all', 'Semua'], ['none', 'Belum ada berkas'], ['unchecked', 'Belum dicek'], ['ok', 'Sesuai'], ['masalah', 'Masalah']].map(([k, l]) =>
           <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}</button>)}</div>
+        {kecOpts.length > 0 && (
+          <select className="fsel" value={fKec} onChange={(e) => setFKec(e.target.value)}>
+            <option value="">Semua Kecamatan</option>
+            {kecOpts.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        )}
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari NKS, nama KRT, desa…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {(fKec || filter !== 'all' || q) && <button type="button" className="linkish reset-f" onClick={() => { setFKec(''); setFilter('all'); setQ(''); }}>Reset</button>}
       </div>
       <p className="hint" style={{ justifyContent: 'flex-start' }}>Nama berkas: <span className="mono">6405_NKS_NUS_NAMA.pdf</span>, mis. <span className="mono">6405_00059_002_LAZUARDY.pdf</span>. Pilih banyak berkas sekaligus.</p>
 

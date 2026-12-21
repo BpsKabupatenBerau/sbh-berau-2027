@@ -45,6 +45,9 @@ export default function Rekap() {
   const [dper, setDper] = useState({ year: yn.year, month: yn.month });
   const [rows, setRows] = useState(null);            // tagged payload, see loader
   const [q, setQ] = useState('');
+  const [fKec, setFKec] = useState('');
+  const [fStatus, setFStatus] = useState('');
+  const [fRole, setFRole] = useState('');
   const [dl, setDl] = useState(false);
 
   const isQE = HR_MONTHS.includes(dper.month);
@@ -74,11 +77,12 @@ export default function Rekap() {
           const calls = [
             supabase.rpc('period_progress', { p_year: dper.year, p_month: dper.month, p_part: 1 }),
             supabase.from('uploads').select('nks, ruta_id, status').eq('kind', 'bl').eq('period_year', dper.year).eq('period_month', dper.month),
+            supabase.from('uploads').select('user_id, status').eq('kind', 'surat_tugas').eq('period_year', dper.year).eq('period_month', dper.month),
           ];
           if (isQE) calls.push(supabase.from('uploads').select('nks, ruta_id, status').eq('kind', 'hr').eq('period_year', dper.year).eq('period_part', dtw));
-          const [prog, bl, hr] = await Promise.all(calls);
-          if (prog.error) throw prog.error; if (bl.error) throw bl.error; if (hr?.error) throw hr.error;
-          if (!dead) setRows({ phase, prog: prog.data || [], bl: bl.data || [], hr: hr ? hr.data || [] : null });
+          const [prog, bl, st, hr] = await Promise.all(calls);
+          if (prog.error) throw prog.error; if (bl.error) throw bl.error; if (st.error) throw st.error; if (hr?.error) throw hr.error;
+          if (!dead) setRows({ phase, prog: prog.data || [], bl: bl.data || [], st: st.data || [], hr: hr ? hr.data || [] : null });
         }
       } catch (e) { if (!dead) { toast(errMsg(e), 'err'); setRows({ phase, data: [], prog: [], ups: [], bl: [], hr: null }); } }
     })();
@@ -120,20 +124,39 @@ export default function Rekap() {
     return [...m.values()].sort((a, b) => a.role.localeCompare(b.role) || a.name.localeCompare(b.name));
   }, [rows]);
 
-  // ---- Dokumen (per NKS: BL, + HR di akhir triwulan) ----
+  // ---- Dokumen (per NKS: Surat Tugas PML & PPL, BL, + HR di akhir triwulan) ----
   const dokRows = useMemo(() => {
     if (!rows || rows.phase !== 'dokumen') return [];
     const cnt = (arr) => { const m = {}; (arr || []).forEach((u) => { (m[u.nks] ||= new Set()).add(u.ruta_id); }); return m; };
     const bl = cnt(rows.bl); const hr = rows.hr ? cnt(rows.hr) : null;
-    return rows.prog.map((r) => ({ nks: r.nks, desa: r.desa, kec: r.kecamatan, pml: r.pml_name, tot: r.total,
+    const stByUser = {}; (rows.st || []).forEach((u) => { stByUser[u.user_id] = u.status; });
+    return rows.prog.map((r) => ({ nks: r.nks, desa: r.desa, kec: r.kecamatan, pml: r.pml_name, ppl: r.ppl_name, tot: r.total,
+      stPml: stByUser[r.pml_id] || null, stPpl: stByUser[r.ppl_id] || null,
       blDone: bl[r.nks]?.size || 0, hrDone: hr ? (hr[r.nks]?.size || 0) : null }));
   }, [rows]);
 
+  const kecOpts = useMemo(() => {
+    const src = phase === 'dokumen' ? dokRows : nksRows;
+    return [...new Set(src.map((r) => r.kec).filter(Boolean))].sort();
+  }, [phase, dokRows, nksRows]);
+
   const qq = q.trim().toLowerCase();
-  const fNks = useMemo(() => nksRows.filter((r) => !qq || `${r.nks} ${r.desa} ${r.ppl} ${r.pml}`.toLowerCase().includes(qq)), [nksRows, qq]);
-  const fPet = useMemo(() => petugasRows.filter((r) => !qq || `${r.name} ${r.role}`.toLowerCase().includes(qq)), [petugasRows, qq]);
-  const fKen = useMemo(() => kenRows.filter((r) => !qq || `${r.name} ${r.role}`.toLowerCase().includes(qq)), [kenRows, qq]);
-  const fDok = useMemo(() => dokRows.filter((r) => !qq || `${r.nks} ${r.desa} ${r.kec} ${r.pml}`.toLowerCase().includes(qq)), [dokRows, qq]);
+  const statusOf = (done, tot) => (tot > 0 && done >= tot ? 'approved' : done === 0 ? 'rejected' : 'pending');
+  const fNks = useMemo(() => nksRows
+    .filter((r) => !fKec || r.kec === fKec)
+    .filter((r) => !fStatus || statusOf(r.pplDone, r.pplTot) === fStatus || statusOf(r.pmlDone, r.pmlTot) === fStatus)
+    .filter((r) => !qq || `${r.nks} ${r.desa} ${r.ppl} ${r.pml}`.toLowerCase().includes(qq)), [nksRows, fKec, fStatus, qq]);
+  const fPet = useMemo(() => petugasRows
+    .filter((r) => !fRole || r.role === fRole)
+    .filter((r) => !fStatus || statusOf(r.done, r.tot) === fStatus)
+    .filter((r) => !qq || `${r.name} ${r.role}`.toLowerCase().includes(qq)), [petugasRows, fRole, fStatus, qq]);
+  const fKen = useMemo(() => kenRows
+    .filter((r) => !fRole || r.role === fRole)
+    .filter((r) => !fStatus || ((TERM(r.stnk) && TERM(r.kendaraan)) ? 'approved' : (r.stnk || r.kendaraan) ? 'pending' : 'rejected') === fStatus)
+    .filter((r) => !qq || `${r.name} ${r.role}`.toLowerCase().includes(qq)), [kenRows, fRole, fStatus, qq]);
+  const fDok = useMemo(() => dokRows
+    .filter((r) => !fKec || r.kec === fKec)
+    .filter((r) => !qq || `${r.nks} ${r.desa} ${r.kec} ${r.pml} ${r.ppl}`.toLowerCase().includes(qq)), [dokRows, fKec, qq]);
   const pgN = usePaged(fNks); const pgP = usePaged(fPet); const pgK = usePaged(fKen); const pgD = usePaged(fDok);
   const unit = phase === 'pemutakhiran' ? 'Foto' : 'Berkas';
   const kenStatus = (r) => (TERM(r.stnk) && TERM(r.kendaraan)) ? <Chip status="approved">Lengkap</Chip>
@@ -159,10 +182,12 @@ export default function Rekap() {
           (TERM(r.stnk) && TERM(r.kendaraan)) ? 'Lengkap' : (r.stnk || r.kendaraan) ? 'Sebagian' : 'Belum']);
         name = 'Rekap Kendaraan';
       } else {
-        headers = isQE ? ['NKS', 'Desa', 'Kecamatan', 'PML', 'BL terkumpul', 'Target', 'HR terkumpul', 'Target HR']
-          : ['NKS', 'Desa', 'Kecamatan', 'PML', 'BL terkumpul', 'Target'];
-        data = fDok.map((r) => isQE ? [r.nks, r.desa, r.kec, r.pml || '', r.blDone, r.tot, r.hrDone, r.tot]
-          : [r.nks, r.desa, r.kec, r.pml || '', r.blDone, r.tot]);
+        headers = isQE
+          ? ['NKS', 'Desa', 'Kecamatan', 'PML', 'PPL', 'Surat Tugas PML', 'Surat Tugas PPL', 'BL terkumpul', 'Target', 'HR terkumpul', 'Target HR']
+          : ['NKS', 'Desa', 'Kecamatan', 'PML', 'PPL', 'Surat Tugas PML', 'Surat Tugas PPL', 'BL terkumpul', 'Target'];
+        data = fDok.map((r) => isQE
+          ? [r.nks, r.desa, r.kec, r.pml || '', r.ppl || '', stLabel(r.stPml), stLabel(r.stPpl), r.blDone, r.tot, r.hrDone, r.tot]
+          : [r.nks, r.desa, r.kec, r.pml || '', r.ppl || '', stLabel(r.stPml), stLabel(r.stPpl), r.blDone, r.tot]);
         name = `Rekap Dokumen ${monthLabel(dper.year, dper.month)}`;
       }
       if (!data.length) { toast('Tidak ada data untuk diunduh', 'err'); return; }
@@ -196,17 +221,41 @@ export default function Rekap() {
         </div>
       )}
 
-      <div className="filters-2">
+      <div className="filters-2" style={{ marginBottom: 14 }}>
         {(phase === 'pendataan' || phase === 'pemutakhiran') ? (
           <div className="seg">
             <button className={view === 'petugas' ? 'on' : ''} onClick={() => setView('petugas')}>Per petugas</button>
             <button className={view === 'nks' ? 'on' : ''} onClick={() => setView('nks')}>Per NKS</button>
           </div>
         ) : <span />}
+        {(phase === 'kendaraan' || ((phase === 'pendataan' || phase === 'pemutakhiran') && view === 'petugas')) && (
+          <select className="fsel" value={fRole} onChange={(e) => setFRole(e.target.value)}>
+            <option value="">Semua Peran</option>
+            <option value="PPL">PPL</option>
+            <option value="PML">PML</option>
+          </select>
+        )}
+        {(phase === 'dokumen' || ((phase === 'pendataan' || phase === 'pemutakhiran') && view === 'nks')) && kecOpts.length > 0 && (
+          <select className="fsel" value={fKec} onChange={(e) => setFKec(e.target.value)}>
+            <option value="">Semua Kecamatan</option>
+            {kecOpts.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        )}
+        {phase !== 'dokumen' && (
+          <select className="fsel" value={fStatus} onChange={(e) => setFStatus(e.target.value)}>
+            <option value="">Semua Status</option>
+            <option value="approved">Lengkap</option>
+            <option value="pending">Sebagian</option>
+            <option value="rejected">Belum</option>
+          </select>
+        )}
         <div className="search sm"><Icon name="search" size={16} />
-          <input placeholder={phase === 'kendaraan' ? 'Cari nama petugas…' : phase === 'dokumen' ? 'Cari NKS / desa / PML…' : view === 'petugas' ? 'Cari nama…' : 'Cari NKS / desa / nama…'}
+          <input placeholder={phase === 'kendaraan' ? 'Cari nama petugas…' : phase === 'dokumen' ? 'Cari NKS / desa / PML / PPL…' : view === 'petugas' ? 'Cari nama…' : 'Cari NKS / desa / nama…'}
                  value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        {(fKec || fStatus || fRole || q) && (
+          <button type="button" className="linkish reset-f" onClick={() => { setFKec(''); setFStatus(''); setFRole(''); setQ(''); }}>Reset</button>
+        )}
       </div>
 
       {!rows ? <Loading />
@@ -237,13 +286,19 @@ export default function Rekap() {
             <Card className="table-card">
               <div className="table-wrap">
                 <table className="table">
-                  <thead><tr><th>NKS</th><th>Desa / Kec.</th><th>PML</th><th className="num">BL</th>{isQE && <th className="num">HR</th>}</tr></thead>
+                  <thead><tr><th>NKS</th><th>Desa / Kec.</th><th>PML</th><th>Surat Tugas</th><th className="num">BL</th>{isQE && <th className="num">HR</th>}</tr></thead>
                   <tbody>
                     {pgD.slice.map((r) => (
                       <tr key={r.nks}>
                         <td className="mono">{r.nks}</td>
                         <td>{r.desa}<small className="block muted">{r.kec}</small></td>
                         <td>{r.pml || <span className="muted">—</span>}</td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <small style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="muted" style={{ minWidth: 28 }}>PML</span> <Chip status={r.stPml || 'none'} /></small>
+                            <small style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="muted" style={{ minWidth: 28 }}>PPL</span> <Chip status={r.stPpl || 'none'} /></small>
+                          </div>
+                        </td>
                         <td className="num"><Stat done={r.blDone} tot={r.tot} /></td>
                         {isQE && <td className="num"><Stat done={r.hrDone} tot={r.tot} /></td>}
                       </tr>

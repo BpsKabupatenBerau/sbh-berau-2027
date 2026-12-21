@@ -12,6 +12,8 @@ export default function Penerimaan() {
   const [docs, setDocs] = useState(null);
   const [open, setOpen] = useState(null);
   const [q, setQ] = useState('');
+  const [fKec, setFKec] = useState('');
+  const [fPpl, setFPpl] = useState('');
   const [only, setOnly] = useState(false);
   const [busy, setBusy] = useState('');
 
@@ -23,6 +25,10 @@ export default function Penerimaan() {
   useEffect(() => { load(); }, [ym.year, ym.month]); // eslint-disable-line
 
   const byRuta = useMemo(() => new Map((docs || []).map((d) => [d.ruta_id, d])), [docs]);
+  const kecOpts = useMemo(() => [...new Set((s?.nks || []).map((n) => n.kecamatan).filter(Boolean))].sort(), [s]);
+  const pplOpts = useMemo(() => [...new Set((s?.nks || []).map((n) => n.ppl_id).filter(Boolean))]
+    .map((id) => ({ id, name: personName(s?.people || {}, id) })).sort((a, b) => a.name.localeCompare(b.name)), [s]);
+
   const groups = useMemo(() => {
     if (!s) return [];
     return s.nks.map((n) => {
@@ -30,9 +36,11 @@ export default function Penerimaan() {
       const got = rs.filter((r) => byRuta.has(r.id)).length;
       return { n, rs, got };
     }).filter((g) => g.rs.length)
+      .filter((g) => !fKec || g.n.kecamatan === fKec)
+      .filter((g) => !fPpl || g.n.ppl_id === fPpl)
       .filter((g) => !only || g.got < g.rs.length)
       .filter((g) => !q || `${g.n.nks} ${g.n.desa} ${g.n.kecamatan} ${personName(s.people, g.n.ppl_id)}`.toLowerCase().includes(q.toLowerCase()));
-  }, [s, byRuta, q, only]);
+  }, [s, byRuta, q, fKec, fPpl, only]);
 
   const tot = useMemo(() => {
     const t = (s?.ruta || []).length, got = (docs || []).length;
@@ -72,9 +80,22 @@ export default function Penerimaan() {
         <Card className="kpi"><span>Belum diterima</span><b className="t-warn">{Math.max(tot.t - tot.got, 0)}</b></Card>
         <Card className={`kpi ${tot.bad ? 'kpi-alert' : ''}`}><span>Tidak lengkap / rusak</span><b className="t-err">{tot.bad}</b></Card>
       </div>
-      <div className="toolbar">
+      <div className="toolbar" style={{ flexWrap: 'wrap' }}>
+        {kecOpts.length > 0 && (
+          <select className="fsel" value={fKec} onChange={(e) => setFKec(e.target.value)}>
+            <option value="">Semua Kecamatan</option>
+            {kecOpts.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        )}
+        {pplOpts.length > 0 && (
+          <select className="fsel" value={fPpl} onChange={(e) => setFPpl(e.target.value)}>
+            <option value="">Semua PPL</option>
+            {pplOpts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari NKS, desa, kecamatan, PPL…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <label className="check"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Hanya yang belum lengkap</label>
+        {(fKec || fPpl || only || q) && <button type="button" className="linkish reset-f" onClick={() => { setFKec(''); setFPpl(''); setOnly(false); setQ(''); }}>Reset</button>}
       </div>
 
       {!s || !docs ? <Loading /> : !groups.length ? <Empty icon="inbox" title="Tidak ada NKS">Ubah pencarian atau filter.</Empty> : (
