@@ -1,9 +1,10 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { Icon, useToast, Spinner, Modal } from './ui';
 import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { queuedFor, flushQueue, onQueueChange } from '../lib/uploads';
+import { pushSupported, pushActive, syncPush } from '../lib/push';
 
 export const APP_NAME = 'SPKRT 2027';
 
@@ -115,38 +116,55 @@ function QueueBanner() {
   );
 }
 
+// ---- phone / browser notification for honor alerts ----
+// Android Chrome (and installed iOS PWAs) refuse `new Notification()`; they only accept
+// notifications shown through the service worker. Desktop browsers accept both.
+const NOTIF_SEEN_KEY = 'spkrt-notif-shown';
+function loadShown() { try { return new Set(JSON.parse(localStorage.getItem(NOTIF_SEEN_KEY) || '[]')); } catch { return new Set(); } }
+function saveShown(set) { try { localStorage.setItem(NOTIF_SEEN_KEY, JSON.stringify([...set].slice(-50))); } catch { /* private mode */ } }
+async function showPhoneNotif(title, body, tag) {
+  const opts = { body, tag, icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { url: './#/' } };
+  try {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) { await reg.showNotification(title, opts); return; }
+    new Notification(title, opts);   // desktop / dev without a service worker
+  } catch { /* unsupported browser: the in-app banner still shows */ }
+}
+
 /** Coalesced in-app notifications: korlap (files to review), PPL/PML (files reviewed & honor in progress). Polls every 45s. */
 function NotifBanner() {
   const { uid, profile } = useAuth();
   const nav = useNavigate();
   const [notifs, setNotifs] = useState([]);
-  const [seenNative, setSeenNative] = useState(() => new Set());
+  const shown = useRef(loadShown());   // honor alerts already pushed to the phone (survives reloads)
   const [perm, setPerm] = useState(() => (typeof Notification !== 'undefined' ? Notification.permission : 'denied'));
   const load = useCallback(async () => {
     if (!uid) return;
     const { data } = await supabase.from('notifications').select('*').eq('user_id', uid).eq('seen', false).order('updated_at', { ascending: false });
     const rows = data || [];
     setNotifs(rows);
-    // Fire a native mobile/browser notification once per unread honor alert when permission is granted.
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    // Push each unread honor alert to the phone once, when notification permission is granted.
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && !pushActive()) {
       rows.filter((n) => n.kind === 'honor').forEach((n) => {
         const key = `${n.id}:${n.updated_at || n.count}`;
-        setSeenNative((prev) => {
-          if (prev.has(key)) return prev;
-          try {
-            new Notification('SPKRT 2027 · Info Honor', {
-              body: n.message || 'Honor Anda sedang dalam proses pencairan.',
-              icon: './icons/icon-192.png',
-              tag: `honor-${n.id}`,
-            });
-          } catch { /* ignore on restricted mobile browsers */ }
-          const next = new Set(prev);
-          next.add(key);
-          return next;
-        });
+        if (shown.current.has(key)) return;
+        shown.current.add(key); saveShown(shown.current);
+        showPhoneNotif('SPKRT 2027 · Info Honor', n.message || 'Honor Anda sedang dalam proses pencairan.', `honor-${n.id}`);
       });
     }
   }, [uid]);
+  useEffect(() => {
+    if (uid && typeof Notification !== 'undefined' && Notification.permission === 'granted') syncPush().catch(() => {});
+  }, [uid]);
+  useEffect(() => {   // tap on a phone notification while the app is open -> go to its page
+    if (!('serviceWorker' in navigator)) return undefined;
+    const onMsg = (e) => {
+      if (e.data?.type !== 'spkrt-open') return;
+      try { const h = new URL(e.data.url).hash; if (h) window.location.hash = h; } catch { /* ignore */ }
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, []);
   useEffect(() => {
     load();
     const t = setInterval(load, 45000);
@@ -158,7 +176,10 @@ function NotifBanner() {
   const askPerm = async (e) => {
     e.stopPropagation();
     if (typeof Notification === 'undefined') return;
-    try { setPerm(await Notification.requestPermission()); } catch { /* ignore */ }
+    try {
+      const r = await Notification.requestPermission(); setPerm(r);
+      if (r === 'granted') { await syncPush().catch(() => false); load(); }
+    } catch { /* ignore */ }
   };
 
   const dismiss = (n) => { setNotifs((x) => x.filter((m) => m.id !== n.id)); supabase.from('notifications').update({ seen: true }).eq('id', n.id).then(() => {}); };
@@ -181,6 +202,36 @@ function NotifBanner() {
       <button className="notif-x" aria-label="Tutup" onClick={(e) => { e.stopPropagation(); dismiss(n); }}><Icon name="x" size={16} /></button>
     </div>
   ));
+}
+
+/** Ask PPL/PML/korlap once to allow phone notifications (Web Push: arrives even when the app is closed). */
+const PUSH_ASK_KEY = 'spkrt-push-ask-later';
+function PushPrompt() {
+  const { profile } = useAuth();
+  const [state, setState] = useState(() => (pushSupported() ? Notification.permission : 'unsupported'));
+  const [later, setLater] = useState(() => { try { return Number(localStorage.getItem(PUSH_ASK_KEY) || 0) > Date.now(); } catch { return false; } });
+  const [busy, setBusy] = useState(false);
+  if (!['ppl', 'pml', 'korlap'].includes(profile.role) || state !== 'default' || later) return null;
+  const enable = async () => {
+    setBusy(true);
+    try {
+      const r = await Notification.requestPermission();
+      if (r === 'granted') await syncPush().catch(() => false);
+      setState(r);
+    } catch { setState('denied'); }
+    setBusy(false);
+  };
+  const snooze = () => { try { localStorage.setItem(PUSH_ASK_KEY, String(Date.now() + 3 * 864e5)); } catch { /* ignore */ } setLater(true); };
+  return (
+    <div className="alert alert-info notif">
+      <Icon name="alert" />
+      <span className="notif-tx">
+        <span><b>Aktifkan notifikasi HP</b> agar info berkas &amp; honor tetap masuk walau aplikasi ditutup.</span>
+        <button type="button" className="notif-perm" disabled={busy} onClick={enable}>{busy ? 'Memproses…' : 'Aktifkan'}</button>
+      </span>
+      <button className="notif-x" aria-label="Nanti saja" title="Nanti saja" onClick={snooze}><Icon name="x" size={16} /></button>
+    </div>
+  );
 }
 
 export default function Shell({ children }) {
@@ -246,6 +297,7 @@ export default function Shell({ children }) {
       <main className="main">
         <QueueBanner />
         <NotifBanner />
+        <PushPrompt />
         {sampleChanged && (
           <div className="alert alert-info click" onClick={() => window.location.reload()}>
             <Icon name="refresh" /><span><b>Daftar sampel diperbarui.</b> Ketuk untuk muat ulang.</span>

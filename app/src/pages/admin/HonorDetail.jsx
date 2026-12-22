@@ -11,6 +11,8 @@ const HEAD = [['judul', 'Judul'], ['sk', 'Baris SK'], ['program', 'PROGRAM'], ['
   ['ppk_nama', 'PPK'], ['ppk_nip', 'NIP PPK']];
 
 const JENIS_LABEL = { ob: 'OB (nilai rata)', dokumen: 'Dokumen', ok: 'OK' };
+// Rupiah typed as "150.000", "150,000" or "150000" -> 150000 (integers only).
+const rupiah = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
 
 async function suggest(k, items, petugas) {
   if (!k.tahun || !k.bulan) return {};
@@ -90,6 +92,26 @@ export default function HonorDetail() {
   const volLabel = jenis === 'dokumen' ? 'Jml dok' : 'Vol';
   const unitLabel = jenis === 'dokumen' ? 'Honor / dok' : jenis === 'ok' ? 'Honor / OK' : 'Honor / OB';
   const showAsal = jenis === 'ok';
+  const unitEditable = jenis === 'ok';                           // OK: nilai satuan diisi per petugas
+  const missingUnit = unitEditable ? (items || []).filter((it) => !Number(it.honor_ob)).length : 0;
+
+  // Unsaved edits live only in this tab: warn before reload/close and before in-app navigation.
+  useEffect(() => {
+    if (!dirtyIds.size) return undefined;
+    const msg = `${dirtyIds.size} baris honor belum disimpan. Tinggalkan halaman tanpa menyimpan?`;
+    const onUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
+    const onClick = (e) => {   // sidebar / bottom-nav links are <a href="#/…">
+      const a = e.target.closest?.('a[href^="#/"]');
+      if (a && a.target !== '_blank' && !window.confirm(msg)) { e.preventDefault(); e.stopPropagation(); }
+    };
+    window.addEventListener('beforeunload', onUnload);
+    document.addEventListener('click', onClick, true);
+    return () => { window.removeEventListener('beforeunload', onUnload); document.removeEventListener('click', onClick, true); };
+  }, [dirtyIds.size]);
+  const goBack = () => {
+    if (dirtyIds.size && !window.confirm(`${dirtyIds.size} baris honor belum disimpan. Tinggalkan halaman tanpa menyimpan?`)) return;
+    nav('/honor');
+  };
 
   const rows = useMemo(() => (items || []).map((it) => ({ ...it, p: petugas[it.petugas_id] || {} }))
     .filter((it) => !q || `${it.p.nama} ${it.p.jabatan} ${it.p.bank} ${it.asal_kel || ''} ${it.asal_kec || ''}`.toLowerCase().includes(q.toLowerCase())), [items, petugas, q]);
@@ -109,25 +131,33 @@ export default function HonorDetail() {
   const linkedUids = useMemo(() => [...new Set((items || []).map((it) => petugas[it.petugas_id]?.user_id).filter(Boolean))], [items, petugas]);
   const unlinkedCount = useMemo(() => (items || []).filter((it) => !petugas[it.petugas_id]?.user_id).length, [items, petugas]);
 
+  // Write every edited row in one request. Upsert on the primary key (id) — every row here
+  // already exists, so this never depends on a composite unique index.
+  async function persistDirty() {
+    const toSave = (items || []).filter((it) => dirtyIds.has(it.id)).map((it) => ({
+      id: it.id,
+      kegiatan_id: it.kegiatan_id,
+      petugas_id: it.petugas_id,
+      urut: it.urut,
+      honor_ob: Number(it.honor_ob) || 0,
+      volume: Number(it.volume) || 0,
+      pph21: Number(it.pph21) || 0,
+      eligible: !!it.eligible,
+      asal_kel: it.asal_kel || null,
+      asal_kec: it.asal_kec || null,
+    }));
+    if (toSave.length) {
+      const { error } = await supabase.from('honor_item').upsert(toSave, { onConflict: 'id' });
+      if (error) throw error;
+    }
+    setDirtyIds(new Set());
+    return toSave.length;
+  }
+
   async function saveAll(sendNotif = false) {
     setBusy(true);
     try {
-      const toSave = (items || []).filter((it) => dirtyIds.has(it.id)).map((it) => ({
-        kegiatan_id: it.kegiatan_id,
-        petugas_id: it.petugas_id,
-        urut: it.urut,
-        honor_ob: Number(it.honor_ob) || 0,
-        volume: Number(it.volume) || 0,
-        pph21: Number(it.pph21) || 0,
-        eligible: !!it.eligible,
-        asal_kel: it.asal_kel || null,
-        asal_kec: it.asal_kec || null,
-      }));
-      if (toSave.length) {
-        const { error } = await supabase.from('honor_item').upsert(toSave, { onConflict: 'kegiatan_id,petugas_id' });
-        if (error) throw error;
-      }
-      setDirtyIds(new Set());
+      const saved = await persistDirty();
       if (sendNotif) {
         if (!linkedUids.length) {
           toast('Perubahan disimpan, tetapi tidak ada petugas yang terhubung ke akun aplikasi.', 'err');
@@ -138,10 +168,10 @@ export default function HonorDetail() {
             p_message: `Honor "${k.judul}" sedang dalam proses pencairan.`,
           });
           if (nErr) throw nErr;
-          toast(`${toSave.length ? `${toSave.length} baris disimpan & ` : ''}Notifikasi dikirim ke ${sent || linkedUids.length} petugas`, 'ok');
+          toast(`${saved ? `${saved} baris disimpan & ` : ''}Notifikasi dikirim ke ${sent || linkedUids.length} petugas`, 'ok');
         }
       } else {
-        toast(toSave.length ? `${toSave.length} baris perubahan disimpan` : 'Tidak ada perubahan untuk disimpan', 'ok');
+        toast(saved ? `${saved} baris perubahan disimpan` : 'Tidak ada perubahan untuk disimpan', 'ok');
       }
       setConfirmNotif(false);
     } catch (e) {
@@ -153,6 +183,7 @@ export default function HonorDetail() {
     const { error } = await supabase.from('honor_item').delete().eq('id', it.id);
     if (error) return toast(errMsg(error), 'err');
     setItems((x) => x.filter((y) => y.id !== it.id));
+    setDirtyIds((d) => { if (!d.has(it.id)) return d; const n = new Set(d); n.delete(it.id); return n; });
   }
 
   // ---------- add petugas ----------
@@ -164,30 +195,44 @@ export default function HonorDetail() {
   }
   async function runAdd() {
     setBusy(true);
-    const start = (items || []).reduce((a, it) => Math.max(a, it.urut || 0), 0);
-    const list = add.cand.filter((p) => add.sel.has(p.id)).map((p, i) => ({
-      kegiatan_id: Number(id), petugas_id: p.id, urut: start + i + 1, honor_ob: Number(k.honor_ob) || 0, volume: 1, pph21: 0,
-    }));
-    const { error } = await supabase.from('honor_item').insert(list);
+    try {
+      const saved = await persistDirty();   // keep unsaved edits — load() below refetches everything
+      const start = (items || []).reduce((a, it) => Math.max(a, it.urut || 0), 0);
+      const list = add.cand.filter((p) => add.sel.has(p.id)).map((p, i) => ({
+        kegiatan_id: Number(id), petugas_id: p.id, urut: start + i + 1, honor_ob: Number(k.honor_ob) || 0, volume: 1, pph21: 0,
+      }));
+      const { error } = await supabase.from('honor_item').insert(list);
+      if (error) throw error;
+      setAdd(null);
+      toast(`${list.length} petugas ditambahkan${saved ? ` · ${saved} perubahan ikut disimpan` : ''}`, 'ok');
+      await load();
+    } catch (e) { toast(errMsg(e), 'err'); }
     setBusy(false);
-    if (error) return toast(errMsg(error), 'err');
-    setAdd(null); toast(`${list.length} petugas ditambahkan`, 'ok'); load();
   }
 
   async function saveHead() {
     setBusy(true);
-    const row = { ...head, honor_ob: Number(head.honor_ob) || 0, tahun: Number(head.tahun) || null, bulan: Number(head.bulan) || null, tanggal: head.tanggal || null, jenis_pembayaran: head.jenis_pembayaran || 'ob' };
-    delete row.id; delete row.created_at;
-    const { error } = await supabase.from('honor_kegiatan').update(row).eq('id', id);
-    if (error) { setBusy(false); return toast(errMsg(error), 'err'); }
-    // propagate the shared unit value to every petugas, and force vol = 1 when flat OB
-    const after = [];
-    if (Number(head.honor_ob) !== Number(k.honor_ob)) after.push(supabase.from('honor_item').update({ honor_ob: Number(head.honor_ob) || 0 }).eq('kegiatan_id', id));
-    if ((head.jenis_pembayaran || 'ob') === 'ob') after.push(supabase.from('honor_item').update({ volume: 1 }).eq('kegiatan_id', id));
-    if (after.length) await Promise.all(after);
+    try {
+      const saved = await persistDirty();   // keep unsaved edits — load() below refetches everything
+      const j = head.jenis_pembayaran || 'ob';
+      const row = { ...head, honor_ob: Number(head.honor_ob) || 0, tahun: Number(head.tahun) || null, bulan: Number(head.bulan) || null, tanggal: head.tanggal || null, jenis_pembayaran: j };
+      delete row.id; delete row.created_at;
+      const { error } = await supabase.from('honor_kegiatan').update(row).eq('id', id);
+      if (error) throw error;
+      // OB & Dokumen: one shared unit value for everyone (OB also flat: vol = 1).
+      // OK: the unit value is per petugas, so leave the rows alone.
+      if (j !== 'ok') {
+        const upd = { honor_ob: Number(head.honor_ob) || 0 };
+        if (j === 'ob') upd.volume = 1;
+        const r = await supabase.from('honor_item').update(upd).eq('kegiatan_id', id);
+        if (r.error) throw r.error;
+      }
+      saveTtd(row);
+      setHead(null);
+      if (saved) toast(`${saved} perubahan baris ikut disimpan`, 'ok');
+      await load();
+    } catch (e) { toast(errMsg(e), 'err'); }
     setBusy(false);
-    saveTtd(row);
-    setHead(null); load();
   }
   async function deleteKegiatan() {
     const { error } = await supabase.from('honor_kegiatan').delete().eq('id', id);
@@ -202,6 +247,7 @@ export default function HonorDetail() {
   async function doExport() {
     setBusy(true);
     try {
+      await persistDirty();   // the Excel must match what is stored
       const list = (items || []).map((it) => { const p = petugas[it.petugas_id] || {}; return { ...it, nama: p.nama, bank: p.bank, norek: p.norek }; });
       const r = await exportNominatif(k, list, exp);
       toast(`Excel dibuat: ${r.rows} petugas, ${r.sheets} sheet`, 'ok'); setExp(null);
@@ -212,7 +258,7 @@ export default function HonorDetail() {
   if (!k || !items) return <Page title="Honor" back={() => nav('/honor')}><Loading /></Page>;
   const missingBank = (items || []).filter((it) => !petugas[it.petugas_id]?.bank || !petugas[it.petugas_id]?.norek).length;
   return (
-    <Page title={k.judul} back={() => nav('/honor')} wide
+    <Page title={k.judul} back={goBack} wide
           subtitle={`${JENIS_LABEL[jenis]} · ${k.jabatan || 'Semua petugas'} · bulan kerja ${k.bulan ? BULAN_FULL[k.bulan - 1] : '—'} ${k.tahun || ''}${k.tanggal ? ` · ttd ${fmtDate(k.tanggal)}` : ''}`}
           actions={<>
             <Button variant="ghost" icon="edit" onClick={() => setHead({ ...k })}>Kepala surat</Button>
@@ -244,7 +290,10 @@ export default function HonorDetail() {
           <Button icon="send" busy={busy} disabled={!items.length} onClick={() => setConfirmNotif(true)}>Simpan dan Kirim Notifikasi</Button>
         </div>
       </div>
-      <p className="hint" style={{ justifyContent: 'flex-start' }}>Nilai satuan ({unitLabel}) disetel sekali di <b>Kepala surat</b> dan berlaku untuk semua petugas. Bruto = nilai satuan × {showVol ? volLabel.toLowerCase() : '1'}.{showAsal ? ' Isi asal kel/kampung & kecamatan per petugas.' : ''}</p>
+      <p className="hint" style={{ justifyContent: 'flex-start' }}>{unitEditable
+        ? <>Nilai satuan ({unitLabel}) <b>diisi per petugas</b> di tabel. Nilai di Kepala surat (opsional) hanya dipakai sebagai nilai awal untuk petugas yang baru ditambahkan. Bruto = nilai satuan × vol. Isi asal kel/kampung &amp; kecamatan per petugas.
+            {missingUnit > 0 && <span className="t-warn"> <b>{missingUnit} petugas</b> belum diisi nilai satuan.</span>}</>
+        : <>Nilai satuan ({unitLabel}) disetel sekali di <b>Kepala surat</b> dan berlaku untuk semua petugas. Bruto = nilai satuan × {showVol ? volLabel.toLowerCase() : '1'}.</>}</p>
       {sug && <p className="hint" style={{ justifyContent: 'flex-start' }}>Saran: layak bila semua foto {k.jabatan === 'PML' ? 'pengawasan' : 'pendataan'} bulan {BULAN_FULL[(k.bulan || 1) - 1]} disetujui dan surat tugas bulan itu disetujui. Petugas yang belum terhubung ke akun aplikasi tidak bisa dinilai.</p>}
 
       {!items.length ? <Empty icon="users" title="Belum ada petugas">Klik “Tambah petugas” untuk mengambil dari database rekening.</Empty> : (
@@ -258,12 +307,15 @@ export default function HonorDetail() {
                   <tr key={it.id} className={!it.p.norek ? 'bad' : ''}>
                     <td className="num">{i + 1}</td>
                     <td><b>{it.p.nama}</b><small className="block muted">{it.p.jabatan}</small></td>
-                    <td className="num">{Number(it.honor_ob).toLocaleString('id-ID')}</td>
+                    <td className="num">{unitEditable
+                      ? <input className={`cellin num${Number(it.honor_ob) ? '' : ' need'}`} defaultValue={Number(it.honor_ob) || ''} key={`h${it.id}${it.honor_ob}`}
+                               inputMode="numeric" placeholder="isi" onBlur={(e) => { const v = rupiah(e.target.value); if (v !== (Number(it.honor_ob) || 0)) patch(it, { honor_ob: v }); }} />
+                      : Number(it.honor_ob).toLocaleString('id-ID')}</td>
                     {showVol && <td><input className="cellin num sm" defaultValue={it.volume} key={`v${it.id}${it.volume}`} inputMode="decimal"
                                onBlur={(e) => Number(e.target.value.replace(',', '.')) !== Number(it.volume) && patch(it, { volume: Number(e.target.value.replace(',', '.')) || 0 })} /></td>}
                     <td className="num">{bruto(it).toLocaleString('id-ID')}</td>
                     <td><input className="cellin num" defaultValue={it.pph21} key={`p${it.id}${it.pph21}`} inputMode="numeric"
-                               onBlur={(e) => Number(e.target.value) !== Number(it.pph21) && patch(it, { pph21: Number(e.target.value) || 0 })} /></td>
+                               onBlur={(e) => { const v = rupiah(e.target.value); if (v !== (Number(it.pph21) || 0)) patch(it, { pph21: v }); }} /></td>
                     <td className="num"><b>{neto(it).toLocaleString('id-ID')}</b></td>
                     <td>{it.p.bank || <span className="t-err">tanpa bank</span>}<small className="block mono muted">{maskRek(it.p.norek)}</small></td>
                     {showAsal && <>
@@ -329,10 +381,15 @@ export default function HonorDetail() {
               <option value="PPL">PPL</option><option value="PML">PML</option><option value="">Semua</option></select></label>
             <label>Jenis pembayaran<select value={head.jenis_pembayaran || 'ob'} onChange={(e) => setHead((h) => ({ ...h, jenis_pembayaran: e.target.value }))}>
               <option value="ob">OB — nilai rata</option><option value="dokumen">Dokumen</option><option value="ok">OK</option></select></label>
-            <label>Nilai satuan (Rp)<input value={head.honor_ob || ''} inputMode="numeric" onChange={(e) => setHead((h) => ({ ...h, honor_ob: e.target.value }))} /></label>
+            <label>{(head.jenis_pembayaran || 'ob') === 'ok' ? 'Nilai satuan awal (Rp) — opsional' : 'Nilai satuan (Rp)'}
+              <input value={head.honor_ob || ''} inputMode="numeric" placeholder={(head.jenis_pembayaran || 'ob') === 'ok' ? 'Kosongkan, isi per petugas' : ''}
+                     onChange={(e) => setHead((h) => ({ ...h, honor_ob: e.target.value }))} /></label>
             <label>Bulan kerja<select value={head.bulan || ''} onChange={(e) => setHead((h) => ({ ...h, bulan: e.target.value }))}>
               {BULAN_FULL.map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
             <label>Tahun<input value={head.tahun || ''} inputMode="numeric" onChange={(e) => setHead((h) => ({ ...h, tahun: e.target.value }))} /></label>
+            {jenis === 'ok' && (head.jenis_pembayaran || 'ob') !== 'ok' && (
+              <p className="hint t-warn span2" style={{ justifyContent: 'flex-start', margin: 0 }}>Mengganti dari OK: nilai satuan per petugas akan diseragamkan ke nilai di atas.</p>
+            )}
           </div>
         )}
       </Modal>
@@ -343,6 +400,7 @@ export default function HonorDetail() {
              </div>}>
         <p>Semua perubahan honor ({dirtyIds.size} baris belum disimpan) akan disimpan sekaligus, lalu notifikasi bahwa honor sedang diproses akan dikirim ke <b>{linkedUids.length} petugas</b> (PPL/PML) yang terhubung ke akun aplikasi.</p>
         {unlinkedCount > 0 && <p className="hint t-warn" style={{ justifyContent: 'flex-start' }}>{unlinkedCount} petugas belum terhubung ke akun aplikasi dan tidak akan menerima notifikasi.</p>}
+        {missingUnit > 0 && <p className="hint t-warn" style={{ justifyContent: 'flex-start' }}>{missingUnit} petugas belum diisi nilai satuan (Rp 0).</p>}
       </Modal>
       <Modal open={delK} title="Hapus kegiatan honor?" onClose={() => setDelK(false)}
              footer={<div className="btn-row" style={{ flex: 1 }}><Button variant="ghost" onClick={() => setDelK(false)}>Batal</Button><Button variant="danger" onClick={deleteKegiatan}>Hapus</Button></div>}>

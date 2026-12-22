@@ -12,6 +12,38 @@ export const maskRek = (s) => (s ? `${'•'.repeat(Math.max(String(s).length - 4
 
 const HEADER_KEYS = ['sk', 'program', 'kegiatan', 'kro', 'ro', 'komponen', 'akun', 'tempat', 'bendahara_nama', 'bendahara_nip', 'ppk_nama', 'ppk_nip'];
 
+// Type-to-search account picker: shows matches as you type instead of one long list.
+function AccountPicker({ people, value, onPick }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const opts = useMemo(() => people.filter((p) => p.role === 'ppl' || p.role === 'pml'), [people]);
+  const sel = opts.find((p) => p.id === value);
+  const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return opts.filter((p) => !s || `${p.full_name || ''} ${p.username || ''}`.toLowerCase().includes(s)).slice(0, 60);
+  }, [opts, q]);
+  return (
+    <div className="combo">
+      <input value={open ? q : (sel ? `${sel.full_name} (${sel.username})` : '')}
+             placeholder="Ketik nama / username petugas…"
+             onFocus={() => { setQ(''); setOpen(true); }}
+             onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+             onBlur={() => setTimeout(() => setOpen(false), 150)} />
+      {open && (
+        <ul className="combo-list">
+          <li className="muted" onMouseDown={() => { onPick(null); setOpen(false); }}>— tidak terhubung —</li>
+          {filtered.map((p) => (
+            <li key={p.id} className={p.id === value ? 'on' : ''} onMouseDown={() => { onPick(p); setOpen(false); }}>
+              {p.full_name} <small className="muted">{p.username} · {p.role.toUpperCase()}</small>
+            </li>
+          ))}
+          {!filtered.length && <li className="muted">Tidak ada yang cocok</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // Admin: honor petugas — kegiatan (daftar nominatif) and the bank-account database.
 export default function Honor() {
   const toast = useToast();
@@ -81,7 +113,6 @@ export default function Honor() {
   async function savePetugas() {
     setBusy(true);
     const row = { nama: pform.nama.trim(), jabatan: pform.jabatan || null,
-                  asal_kel: pform.asal_kel?.trim() || null, asal_kec: pform.asal_kec?.trim() || null, korwil: pform.korwil?.trim() || null,
                   bank: pform.bank || null, norek: String(pform.norek || '').replace(/\s+/g, '') || null,
                   user_id: pform.user_id || null, updated_at: new Date().toISOString() };
     const { error } = pform.id ? await supabase.from('honor_petugas').update(row).eq('id', pform.id) : await supabase.from('honor_petugas').insert(row);
@@ -98,14 +129,13 @@ export default function Honor() {
     const f = e.target.files?.[0]; e.target.value = '';
     if (!f) return;
     try {
-      const { rows, sheet } = await readTableFind(f, ['nama', 'jabatan', 'bank', 'norek', 'korwil']);
+      const { rows, sheet } = await readTableFind(f, ['nama', 'jabatan', 'bank', 'norek']);
       const seen = new Set();
       const list = rows.map((r) => {
         const nama = cell(pick(r, ['nama', 'namapetugas', 'namalengkap']));
         const norek = cell(pick(r, ['norek', 'norekening', 'nomorrekening', 'rekening'])).replace(/\s+/g, '').replace(/\.0+$/, '');
-        const x = { nama, jabatan: cell(pick(r, ['jabatan', 'peran'])) || null, asal_kel: cell(pick(r, ['asalkelkampung', 'asalkel', 'asalkelurahan', 'kelurahan', 'desa'])) || null,
-                    asal_kec: cell(pick(r, ['asalkec', 'asalkecamatan', 'kecamatan'])) || null, bank: cell(pick(r, ['bank', 'namabank'])) || null,
-                    norek: norek || null, korwil: cell(pick(r, ['korwil'])) || null };
+        const x = { nama, jabatan: cell(pick(r, ['jabatan', 'peran'])) || null, bank: cell(pick(r, ['bank', 'namabank'])) || null,
+                    norek: norek || null };
         x.user_id = byName.get(normName(nama))?.id || null;
         x.error = !nama ? 'Nama kosong' : seen.has(normName(nama)) ? 'Nama ganda' : (!x.bank || !x.norek) ? 'Bank/no. rekening kosong' : '';
         x.warnOnly = x.error === 'Bank/no. rekening kosong';
@@ -138,7 +168,7 @@ export default function Honor() {
           <button className={tab === 'petugas' ? 'on' : ''} onClick={() => setTab('petugas')}>Database rekening <small>{pet?.length ?? ''}</small></button>
         </div>
         {tab === 'petugas' && <>
-          <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama, bank, korwil…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama, jabatan, bank…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Tampilkan no. rekening</label>
         </>}
       </div>
@@ -193,18 +223,20 @@ export default function Honor() {
                 <select value={form.jabatan} onChange={(e) => setForm((f) => ({ ...f, jabatan: e.target.value }))}>
                   <option value="PPL">PPL</option><option value="PML">PML</option><option value="">Semua</option></select></label>
               <label>Jenis pembayaran
-                <select value={form.jenis_pembayaran} onChange={(e) => setForm((f) => ({ ...f, jenis_pembayaran: e.target.value }))}>
+                <select value={form.jenis_pembayaran} onChange={(e) => setForm((f) => ({ ...f, jenis_pembayaran: e.target.value, honor_ob: e.target.value === 'ok' ? '' : f.honor_ob }))}>
                   <option value="ob">OB — nilai rata untuk semua</option>
                   <option value="dokumen">Dokumen — nilai × jumlah dokumen</option>
                   <option value="ok">OK — nilai × volume (dengan asal)</option></select></label>
-              {F('honor_ob', 'Nilai satuan (Rp) — per OB/dok/OK', { inputMode: 'numeric' })}
+              {form.jenis_pembayaran === 'ok'
+                ? F('honor_ob', 'Nilai satuan (Rp) — opsional', { inputMode: 'numeric', placeholder: 'Kosongkan, isi per petugas di detail' })
+                : F('honor_ob', form.jenis_pembayaran === 'dokumen' ? 'Nilai satuan (Rp) — per dokumen' : 'Nilai satuan (Rp) — per OB', { inputMode: 'numeric' })}
               <label>Bulan kerja <small className="muted">(untuk saran kelayakan)</small>
                 <select value={form.bulan} onChange={(e) => setForm((f) => ({ ...f, bulan: e.target.value }))}>
                   {BULAN_FULL.map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
               {F('tahun', 'Tahun', { inputMode: 'numeric' })}
               {F('program', 'PROGRAM')}{F('kegiatan', 'KEGIATAN')}{F('kro', 'KRO')}{F('ro', 'RO')}
               {F('komponen', 'KOMPONEN')}{F('akun', 'AKUN')}{F('bulan_label', 'BULAN (teks)')}{F('tempat', 'Tempat')}
-              {F('tanggal', 'Tanggal tanda tangan', { type: 'date' })}<span />
+              {F('tanggal', 'Tanggal tanda tangan', { type: 'date' })}
               {F('bendahara_nama', 'Bendahara Pengeluaran')}{F('bendahara_nip', 'NIP Bendahara')}
               {F('ppk_nama', 'Pejabat Pembuat Komitmen')}{F('ppk_nip', 'NIP PPK')}
             </div>
@@ -221,11 +253,13 @@ export default function Honor() {
         {pform && (
           <div className="form grid2">
             <label className="span2">Akun aplikasi <small className="muted">(mengisi nama &amp; jabatan)</small>
-              <select value={pform.user_id || ''} onChange={(e) => { const u = byId[e.target.value]; setPform((f) => ({ ...f, user_id: e.target.value || null, nama: u ? (u.full_name || f.nama) : f.nama, jabatan: u ? (u.role === 'pml' ? 'PML' : u.role === 'ppl' ? 'PPL' : f.jabatan) : f.jabatan })); }}>
-                <option value="">— tidak terhubung —</option>
-                {people.filter((p) => p.role === 'ppl' || p.role === 'pml').map((p) => <option key={p.id} value={p.id}>{p.full_name} ({p.username})</option>)}
-              </select></label>
-            {[['nama', 'Nama'], ['jabatan', 'Jabatan'], ['asal_kel', 'Asal kel/kampung'], ['asal_kec', 'Asal kecamatan'], ['korwil', 'Korwil'], ['bank', 'Bank'], ['norek', 'No. rekening']].map(([k, l]) => (
+              <AccountPicker people={people} value={pform.user_id}
+                onPick={(u) => setPform((f) => ({ ...f, user_id: u?.id || null,
+                  nama: u ? (u.full_name || f.nama) : f.nama,
+                  jabatan: u ? (u.role === 'pml' ? 'PML' : u.role === 'ppl' ? 'PPL' : f.jabatan) : f.jabatan }))} /></label>
+            <label>Nama <small className="muted">(dari akun)</small><input value={pform.nama || ''} readOnly placeholder="Pilih akun aplikasi dulu" /></label>
+            <label>Jabatan <small className="muted">(dari akun)</small><input value={pform.jabatan || ''} readOnly placeholder="—" /></label>
+            {[['bank', 'Bank'], ['norek', 'No. rekening']].map(([k, l]) => (
               <label key={k}>{l}<input value={pform[k] || ''} inputMode={k === 'norek' ? 'numeric' : undefined} onChange={(e) => setPform((f) => ({ ...f, [k]: e.target.value }))} /></label>
             ))}
           </div>
@@ -240,10 +274,10 @@ export default function Honor() {
             <p className="hint" style={{ justifyContent: 'flex-start' }}>Nama yang sudah ada akan diperbarui. Akun aplikasi dicocokkan otomatis dari nama lengkap.</p>
             <div className="table-wrap tall">
               <table className="table compact">
-                <thead><tr><th>Nama</th><th>Jabatan</th><th>Bank</th><th>No. rek</th><th>Korwil</th><th>Akun</th><th>Cek</th></tr></thead>
+                <thead><tr><th>Nama</th><th>Jabatan</th><th>Bank</th><th>No. rek</th><th>Akun</th><th>Cek</th></tr></thead>
                 <tbody>{imp.list.map((x, i) => (
                   <tr key={i} className={x.error && !x.warnOnly ? 'bad' : x.error ? 'warn' : ''}>
-                    <td>{x.nama}</td><td>{x.jabatan}</td><td>{x.bank}</td><td className="mono">{maskRek(x.norek)}</td><td>{x.korwil}</td>
+                    <td>{x.nama}</td><td>{x.jabatan}</td><td>{x.bank}</td><td className="mono">{maskRek(x.norek)}</td>
                     <td>{x.user_id ? byId[x.user_id]?.username : '—'}</td><td>{x.error || 'OK'}</td>
                   </tr>))}</tbody>
               </table>

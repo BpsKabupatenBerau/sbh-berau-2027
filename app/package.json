@@ -1,7 +1,7 @@
 {
   "name": "sbh-2027",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,7 +19,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.6",
-    "read-excel-file": "^9.3.17"
+    "read-excel-file": "^9.3.17",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.0",

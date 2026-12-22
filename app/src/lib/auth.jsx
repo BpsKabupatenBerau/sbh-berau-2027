@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase } from './supabase';
+import { dropPush } from './push';
 
 const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
@@ -32,6 +33,7 @@ export function AuthProvider({ children }) {
   }, [loadProfile]);
 
   const signOut = useCallback(async () => {
+    await dropPush();   // stop this device receiving this user's alerts after logout
     await supabase.auth.signOut();
     setProfile(null);
     setProblem('');
