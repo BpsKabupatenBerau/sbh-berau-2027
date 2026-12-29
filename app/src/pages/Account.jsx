@@ -48,7 +48,7 @@ function PushCard() {
     body = <Button variant="ghost" busy={busy} onClick={disable}>Matikan di HP ini</Button>;
   } else {
     status = <span className="chip chip-warn">Belum aktif</span>;
-    body = <Button icon="check" busy={busy} onClick={enable}>Aktifkan notifikasi HP</Button>;
+    body = <Button icon="bell" busy={busy} onClick={enable}>Aktifkan notifikasi HP</Button>;
   }
   return (
     <>

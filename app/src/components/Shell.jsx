@@ -12,7 +12,7 @@ export const APP_NAME = 'SPKRT 2027';
 export const NAV = {
   ppl: [
     { to: '/', icon: 'home', label: 'Beranda', end: true },
-    { to: '/updating', icon: 'nav', label: 'Pemutakhiran', phase: 'pemutakhiran' },
+    { to: '/updating', icon: 'map', label: 'Pemutakhiran', phase: 'pemutakhiran' },
     { to: '/pendataan', icon: 'check', label: 'Pendataan', phase: 'pendataan' },
     { to: '/transportasi', icon: 'coins', label: 'Transportasi' },
     { to: '/status', icon: 'clock', label: 'Status' },
@@ -21,7 +21,7 @@ export const NAV = {
   ],
   pml: [
     { to: '/', icon: 'home', label: 'Beranda', end: true },
-    { to: '/updating', icon: 'nav', label: 'Pemutakhiran', phase: 'pemutakhiran' },
+    { to: '/updating', icon: 'map', label: 'Pemutakhiran', phase: 'pemutakhiran' },
     { to: '/pengawasan', icon: 'shield', label: 'Pengawasan', phase: 'pendataan' },
     { to: '/bl', icon: 'file', label: 'BL', phase: 'pendataan' },
     { to: '/hr', icon: 'inbox', label: 'HR', phase: 'pendataan' },
@@ -228,16 +228,18 @@ function NotifBanner() {
  *  the app is closed). Once answered or closed it never shows again on that phone; Akun page has the switch. */
 function PushPopup() {
   const { profile } = useAuth();
+  const loc = useLocation();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
+    if (loc.pathname === '/akun') { setOpen(false); return undefined; }
     if (!['ppl', 'pml', 'korlap'].includes(profile.role) || !pushSupported() || Notification.permission !== 'default') return undefined;
     let asked = false;
     try { asked = !!localStorage.getItem(PUSH_ASKED_KEY); } catch { /* private mode */ }
     if (asked) return undefined;
     const t = setTimeout(() => setOpen(true), 1500);   // let the home screen appear first
     return () => clearTimeout(t);
-  }, [profile.role]);
+  }, [profile.role, loc.pathname]);
   const done = () => { try { localStorage.setItem(PUSH_ASKED_KEY, '1'); } catch { /* private mode */ } setOpen(false); };
   const enable = async () => {
     setBusy(true);
@@ -251,9 +253,9 @@ function PushPopup() {
     <Modal open={open} title="Aktifkan notifikasi HP?" onClose={done}
            footer={<div className="btn-row" style={{ flex: 1 }}>
              <Button variant="ghost" onClick={done}>Nanti saja</Button>
-             <Button icon="check" busy={busy} onClick={enable}>Aktifkan</Button></div>}>
+             <Button icon="bell" busy={busy} onClick={enable}>Aktifkan</Button></div>}>
       <div className="push-pop">
-        <span className="push-pop-ic"><Icon name="alert" size={30} /></span>
+        <span className="push-pop-ic"><Icon name="bell" size={30} /></span>
         <p>Info {profile.role === 'korlap' ? <><b>berkas baru yang menunggu verifikasi</b></> : <><b>berkas yang sudah diverifikasi</b> dan <b>pencairan honor</b></>} langsung masuk ke HP, <b>walau aplikasi sedang ditutup</b>.</p>
         <p className="muted">Bisa diubah kapan saja di menu <b>Akun</b>.</p>
       </div>
@@ -275,16 +277,19 @@ export default function Shell({ children }) {
     lastPath.current = loc.pathname;
   }, [loc.pathname]);
   // Monthly phase gate: PPL/PML only see the menus of phases active this month (default: pendataan on).
-  const [phase, setPhase] = useState({ pemutakhiran_on: false, pendataan_on: true });
+  const isField = profile.role === 'ppl' || profile.role === 'pml';
+  const [phase, setPhase] = useState(() => (isField ? null : { pemutakhiran_on: true, pendataan_on: true }));
   useEffect(() => {
-    if (profile.role !== 'ppl' && profile.role !== 'pml') return;
+    if (!isField) return;
+    let alive = true;
     (async () => {
       const d = new Date();
       const { data } = await supabase.from('app_phase').select('pemutakhiran_on, pendataan_on')
         .eq('tahun', d.getFullYear()).eq('bulan', d.getMonth() + 1).maybeSingle();
-      if (data) setPhase(data);
+      if (alive) setPhase(data || { pemutakhiran_on: false, pendataan_on: true });
     })();
-  }, [profile.role]);
+    return () => { alive = false; };
+  }, [isField]);
   // Sample-change nudge: poll the global revision; if it moves while PPL/PML is logged in, offer a reload.
   const [sampleChanged, setSampleChanged] = useState(false);
   useEffect(() => {
@@ -300,7 +305,7 @@ export default function Shell({ children }) {
     return () => { alive = false; clearInterval(t); };
   }, [profile.role]);
 
-  const items = (NAV[profile.role] || []).filter((it) => !it.phase || phase[`${it.phase}_on`]);
+  const items = (NAV[profile.role] || []).filter((it) => !it.phase || (phase && phase[`${it.phase}_on`]));
   const initials = (profile.full_name || profile.username).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
   const overflow = items.length > BOTTOM_MAX;

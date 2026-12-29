@@ -25,7 +25,8 @@ export default function Penerimaan() {
   useEffect(() => { load(); }, [ym.year, ym.month]); // eslint-disable-line
 
   const byRuta = useMemo(() => new Map((docs || []).map((d) => [d.ruta_id, d])), [docs]);
-  const kecOpts = useMemo(() => [...new Set((s?.nks || []).map((n) => n.kecamatan).filter(Boolean))].sort(), [s]);
+  const normKec = (s) => String(s || '').trim().toUpperCase().replace(/[\s-]+/g, ' ');
+  const kecOpts = useMemo(() => [...new Set((s?.nks || []).map((n) => normKec(n.kecamatan)).filter(Boolean))].sort(), [s]);
   const pplOpts = useMemo(() => [...new Set((s?.nks || []).map((n) => n.ppl_id).filter(Boolean))]
     .map((id) => ({ id, name: personName(s?.people || {}, id) })).sort((a, b) => a.name.localeCompare(b.name)), [s]);
 
@@ -36,7 +37,7 @@ export default function Penerimaan() {
       const got = rs.filter((r) => byRuta.has(r.id)).length;
       return { n, rs, got };
     }).filter((g) => g.rs.length)
-      .filter((g) => !fKec || g.n.kecamatan === fKec)
+      .filter((g) => !fKec || normKec(g.n.kecamatan) === fKec)
       .filter((g) => !fPpl || g.n.ppl_id === fPpl)
       .filter((g) => !only || g.got < g.rs.length)
       .filter((g) => !q || `${g.n.nks} ${g.n.desa} ${g.n.kecamatan} ${personName(s.people, g.n.ppl_id)}`.toLowerCase().includes(q.toLowerCase()));

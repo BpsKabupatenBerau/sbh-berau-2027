@@ -51,8 +51,8 @@ export default function Fase() {
                     </label>
                 </Card>
             )}
-            {isQuarterEnd && <p className="hint">Bulan akhir triwulan — biasanya <b>kedua fase</b> dicentang (pemutakhiran lalu pendataan).</p>}
-            <p className="hint">Default bila belum diatur: <b>Pendataan aktif</b>, Pemutakhiran nonaktif.</p>
+            {isQuarterEnd && <p className="hint"><span>Bulan akhir triwulan — biasanya <b>kedua fase</b> dicentang (pemutakhiran lalu pendataan).</span></p>}
+            <p className="hint"><span>Default bila belum diatur: <b>Pendataan aktif</b>, Pemutakhiran nonaktif.</span></p>
         </Page>
     );
 }

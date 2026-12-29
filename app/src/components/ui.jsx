@@ -37,6 +37,7 @@ const P = {
   menu: 'M4 6h16|M4 12h16|M4 18h16',
   db: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z|M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6|M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   login: 'M10 17l5-5-5-5|M15 12H3|M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4',
+  bell: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9|M13.73 21a2 2 0 0 1-3.46 0',
 };
 export function Icon({ name, size = 20, className = '' }) {
   const parts = (P[name] || '').split('|');

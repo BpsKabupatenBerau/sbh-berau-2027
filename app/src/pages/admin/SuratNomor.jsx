@@ -179,6 +179,7 @@ export default function SuratNomor() {
               <div className="weekpick-mid"><b>{monthLabel(ym.year, ym.month)}</b></div>
               <button className="icon-btn soft" onClick={() => setYm(shiftYm(ym, 1))} aria-label="Bulan berikutnya"><Icon name="right" /></button>
             </div>
+            <a className="btn btn-ghost" href="./templates/template-nomor-surat.xlsx" download><Icon name="download" size={16} /> Template</a>
             <label className="btn btn-ghost"><Icon name="upload" size={18} /><span>Impor Excel</span><input type="file" accept=".xlsx,.csv" hidden onChange={onImport} /></label>
           </>}>
       <div className="toolbar" style={{ flexWrap: 'wrap' }}>
@@ -209,7 +210,6 @@ export default function SuratNomor() {
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama atau nomor…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         {(fNo || fUp || fKantor || q || fKorlap) && <button type="button" className="linkish reset-f" onClick={() => { setFNo(''); setFUp(''); setFKantor(''); setQ(''); setFKorlap(''); }}>Reset</button>}
         <Button variant="ghost" icon="list" onClick={() => setGen({ pattern: `B-{n}/6405/KP.650/{mm}/{yyyy}`, start: '001', tanggal: '', overwrite: false })}>Isi berurutan</Button>
-        <a className="linkish" href="./templates/template-nomor-surat.xlsx" download><Icon name="download" size={16} /> Template</a>
       </div>
 
       {!rows ? <Loading /> : !rows.length ? <Empty icon="users" title="Belum ada akun PPL/PML">Buat akun di menu Pengguna.</Empty> : (

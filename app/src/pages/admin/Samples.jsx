@@ -107,9 +107,10 @@ export default function Samples() {
 
   const name = (id) => { const p = people.find((x) => x.id === id); return p ? p.full_name || p.username : ''; };
   const byRole = (r) => people.filter((p) => p.role === r && p.active);
-  const kecOpts = useMemo(() => [...new Set((nks || []).map((n) => n.kecamatan).filter(Boolean))].sort(), [nks]);
+  const normKec = (s) => String(s || '').trim().toUpperCase().replace(/[\s-]+/g, ' ');
+  const kecOpts = useMemo(() => [...new Set((nks || []).map((n) => normKec(n.kecamatan)).filter(Boolean))].sort(), [nks]);
   const list = useMemo(() => (nks || [])
-    .filter((n) => !fKec || n.kecamatan === fKec)
+    .filter((n) => !fKec || normKec(n.kecamatan) === fKec)
     .filter((n) => !fKorlap || n.korlap_id === fKorlap)
     .filter((n) => !fPml || n.pml_id === fPml)
     .filter((n) => !fPpl || n.ppl_id === fPpl)

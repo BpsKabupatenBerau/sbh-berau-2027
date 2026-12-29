@@ -135,15 +135,16 @@ export default function Rekap() {
       blDone: bl[r.nks]?.size || 0, hrDone: hr ? (hr[r.nks]?.size || 0) : null }));
   }, [rows]);
 
+  const normKec = (s) => String(s || '').trim().toUpperCase().replace(/[\s-]+/g, ' ');
   const kecOpts = useMemo(() => {
     const src = phase === 'dokumen' ? dokRows : nksRows;
-    return [...new Set(src.map((r) => r.kec).filter(Boolean))].sort();
+    return [...new Set(src.map((r) => normKec(r.kec)).filter(Boolean))].sort();
   }, [phase, dokRows, nksRows]);
 
   const qq = q.trim().toLowerCase();
   const statusOf = (done, tot) => (tot > 0 && done >= tot ? 'approved' : done === 0 ? 'rejected' : 'pending');
   const fNks = useMemo(() => nksRows
-    .filter((r) => !fKec || r.kec === fKec)
+    .filter((r) => !fKec || normKec(r.kec) === fKec)
     .filter((r) => !fStatus || statusOf(r.pplDone, r.pplTot) === fStatus || statusOf(r.pmlDone, r.pmlTot) === fStatus)
     .filter((r) => !qq || `${r.nks} ${r.desa} ${r.ppl} ${r.pml}`.toLowerCase().includes(qq)), [nksRows, fKec, fStatus, qq]);
   const fPet = useMemo(() => petugasRows
@@ -155,7 +156,7 @@ export default function Rekap() {
     .filter((r) => !fStatus || ((TERM(r.stnk) && TERM(r.kendaraan)) ? 'approved' : (r.stnk || r.kendaraan) ? 'pending' : 'rejected') === fStatus)
     .filter((r) => !qq || `${r.name} ${r.role}`.toLowerCase().includes(qq)), [kenRows, fRole, fStatus, qq]);
   const fDok = useMemo(() => dokRows
-    .filter((r) => !fKec || r.kec === fKec)
+    .filter((r) => !fKec || normKec(r.kec) === fKec)
     .filter((r) => !qq || `${r.nks} ${r.desa} ${r.kec} ${r.pml} ${r.ppl}`.toLowerCase().includes(qq)), [dokRows, fKec, qq]);
   const pgN = usePaged(fNks); const pgP = usePaged(fPet); const pgK = usePaged(fKen); const pgD = usePaged(fDok);
   const unit = phase === 'pemutakhiran' ? 'Foto' : 'Berkas';

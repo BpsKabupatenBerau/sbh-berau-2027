@@ -60,8 +60,9 @@ export default function RekapBL() {
   const byRuta = useMemo(() => new Map((rows || []).map((x) => [x.ruta_id, x])), [rows]);
   const rutaKey = useMemo(() => new Map((ruta || []).map((r) => [`${r.nks}|${r.no_urut}`, r])), [ruta]);
   const desa = useMemo(() => Object.fromEntries(nks.map((n) => [n.nks, n.desa])), [nks]);
-  const kecMap = useMemo(() => Object.fromEntries(nks.map((n) => [n.nks, n.kecamatan])), [nks]);
-  const kecOpts = useMemo(() => [...new Set(nks.map((n) => n.kecamatan).filter(Boolean))].sort(), [nks]);
+  const normKec = (s) => String(s || '').trim().toUpperCase().replace(/[\s-]+/g, ' ');
+  const kecMap = useMemo(() => Object.fromEntries(nks.map((n) => [n.nks, normKec(n.kecamatan)])), [nks]);
+  const kecOpts = useMemo(() => [...new Set(nks.map((n) => normKec(n.kecamatan)).filter(Boolean))].sort(), [nks]);
 
   const list = useMemo(() => (ruta || []).filter((r) => r.active !== false).map((r) => ({ r, b: byRuta.get(r.id) }))
     .filter(({ r }) => !fKec || kecMap[r.nks] === fKec)

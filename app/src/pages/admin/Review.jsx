@@ -172,6 +172,11 @@ export default function Review() {
   }, [kind, status, per, nksQ, size, maps, toast, nksTied, allowedNksCodes, allowedUserIds, staffMatch, nksList]);
 
   useEffect(() => { load(page); }, [kind, status, per?.year, per?.month, per?.part, size, page, fKorlap, fPml, fPpl]); // eslint-disable-line
+  useEffect(() => {
+    if (isPair) return undefined;
+    const t = setTimeout(() => { if (page === 1) load(1); else setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [nksQ]); // eslint-disable-line
   // Re-fetch when the admin returns to the tab, so a re-uploaded (replaced) file is never shown stale.
   useEffect(() => {
     const onFocus = () => { if (document.visibilityState === 'visible') load(page); };

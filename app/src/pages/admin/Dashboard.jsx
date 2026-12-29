@@ -67,7 +67,7 @@ export default function Dashboard() {
         <Card className="kpi"><span>Foto pendataan (PPL)</span><b>{k.up}<small> / {k.total}</small></b><Progress value={k.up} total={k.total} /><em>{pct}% ruta periode ini</em></Card>
         <Card className="kpi"><span>Foto pengawasan (PML) bulan ini</span><b>{k.awas}<small> / {k.total}</small></b><Progress value={k.awas} total={k.total} tone="ok" /><em>1 foto per ruta per bulan</em></Card>
         <Card className="kpi click" onClick={() => nav('/verifikasi')}><span>Menunggu verifikasi</span><b className="t-warn">{pendTotal}</b>
-          <em>{KINDS.filter((x) => pend[x]).map((x) => `${pend[x]} ${KIND_LABEL[x].toLowerCase()}`).join(' · ') || 'semua sudah diperiksa'}</em></Card>
+          <em>{KINDS.filter((x) => pend[x]).map((x) => `${pend[x]} ${x === 'stnk' ? 'STNK' : KIND_LABEL[x].toLowerCase()}`).join(' · ') || 'semua sudah diperiksa'}</em></Card>
         <Card className={`kpi click ${k.zero ? 'kpi-alert' : ''}`} onClick={() => setOnlyGap(true)}><span>NKS belum unggah sama sekali</span><b className={k.zero ? 't-err' : ''}>{k.zero}</b><em>dari {k.nks} NKS</em></Card>
       </div>
 
