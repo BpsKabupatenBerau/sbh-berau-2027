@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
+import { useAuth } from '../../lib/auth';
 import { readTable, pick, cell, norm } from '../../lib/excel';
 import { BULAN_FULL, monthLabel } from '../../lib/period';
 import { Page, Card, Button, Chip, Icon, Loading, Empty, Modal, useToast, usePaged, Pager } from '../../components/ui';
@@ -24,6 +25,8 @@ const monthFromCell = (v) => {
 // Admin: one surat tugas number per petugas per month.
 export default function SuratNomor() {
   const toast = useToast();
+  const { uid, profile } = useAuth();
+  const isKorlap = profile?.role === 'korlap';
   const [ym, setYm] = useState(ymNow());
   const [rows, setRows] = useState(null);
   const [edit, setEdit] = useState({});          // user_id -> { nomor, tanggal }
@@ -36,19 +39,35 @@ export default function SuratNomor() {
   const [gen, setGen] = useState(null);          // auto-fill dialog
   const [imp, setImp] = useState(null);
   const [people, setPeople] = useState([]);
+  const [fKorlap, setFKorlap] = useState('');
+  const [korlaps, setKorlaps] = useState([]);        // admin: korlap filter options
+  const [korlapOf, setKorlapOf] = useState({});      // petugas id -> [korlap ids] (via NKS assignment)
 
   async function load() {
     setRows(null); setEdit({});
-    const [{ data: ps, error }, { data: nos }, { data: ups }] = await Promise.all([
+    // Korlap: only the PPL/PML assigned to their own NKS. Admin: everyone, filterable by korlap.
+    let nksQ = supabase.from('nks').select('korlap_id, ppl_id, pml_id');
+    if (isKorlap) nksQ = nksQ.eq('korlap_id', uid);
+    const [{ data: ps, error }, { data: nos }, { data: ups }, { data: nk }, { data: kl }] = await Promise.all([
       supabase.from('profiles').select('id, username, full_name, role, active').in('role', ['ppl', 'pml']).order('role', { ascending: false }).order('full_name'),
       supabase.from('surat_tugas_nomor').select('*').eq('tahun', ym.year).eq('bulan', ym.month),
       supabase.from('uploads').select('id, user_id, status').eq('kind', 'surat_tugas').eq('period_year', ym.year).eq('period_month', ym.month),
+      nksQ,
+      isKorlap ? { data: [] } : supabase.from('profiles').select('id, full_name, username').eq('role', 'korlap').order('full_name'),
     ]);
     if (error) { toast(errMsg(error), 'err'); setRows([]); return; }
     const nm = Object.fromEntries((nos || []).map((n) => [n.user_id, n]));
     const um = Object.fromEntries((ups || []).map((u) => [u.user_id, u]));
-    setPeople(ps || []);
-    setRows((ps || []).filter((p) => p.active || nm[p.id]).map((p) => ({ ...p, no: nm[p.id] || null, up: um[p.id]?.status || null, upId: um[p.id]?.id || null })));
+    const kOf = {};
+    (nk || []).forEach((n) => [n.ppl_id, n.pml_id].forEach((pid) => {
+      if (!pid) return;
+      (kOf[pid] ||= new Set()).add(n.korlap_id || '');
+    }));
+    const mine = (p) => !isKorlap || !!kOf[p.id];
+    setKorlapOf(Object.fromEntries(Object.entries(kOf).map(([k, v]) => [k, [...v]])));
+    setKorlaps(kl || []);
+    setPeople((ps || []).filter(mine));
+    setRows((ps || []).filter(mine).filter((p) => p.active || nm[p.id]).map((p) => ({ ...p, no: nm[p.id] || null, up: um[p.id]?.status || null, upId: um[p.id]?.id || null })));
   }
 
   // "Di Kantor" is marked on the nomor row itself, so it works whether or not the officer uploaded the file.
@@ -64,11 +83,12 @@ export default function SuratNomor() {
   useEffect(() => { load(); }, [ym.year, ym.month]); // eslint-disable-line
 
   const list = useMemo(() => (rows || [])
+    .filter((r) => !fKorlap || (korlapOf[r.id] || []).includes(fKorlap))
     .filter((r) => role === 'all' || r.role === role)
     .filter((r) => !fNo || (fNo === 'yes' ? !!r.no : !r.no))
     .filter((r) => !fUp || (fUp === 'none' ? !r.up : r.up === fUp))
     .filter((r) => !fKantor || (fKantor === 'yes' ? !!r.no?.di_kantor : !r.no?.di_kantor))
-    .filter((r) => !q || `${r.full_name} ${r.username} ${r.no?.nomor || ''}`.toLowerCase().includes(q.toLowerCase())), [rows, role, fNo, fUp, fKantor, q]);
+    .filter((r) => !q || `${r.full_name} ${r.username} ${r.no?.nomor || ''}`.toLowerCase().includes(q.toLowerCase())), [rows, role, fNo, fUp, fKantor, q, fKorlap, korlapOf]);
   const val = (r, k) => (edit[r.id]?.[k] ?? (k === 'nomor' ? r.no?.nomor : r.no?.tanggal) ?? '');
   const set = (r, k, v) => setEdit((e) => ({ ...e, [r.id]: { nomor: val(r, 'nomor'), tanggal: val(r, 'tanggal'), ...e[r.id], [k]: v } }));
   const dirty = Object.keys(edit).length;
@@ -163,6 +183,12 @@ export default function SuratNomor() {
           </>}>
       <div className="toolbar" style={{ flexWrap: 'wrap' }}>
         <div className="seg">{[['all', 'Semua'], ['ppl', 'PPL'], ['pml', 'PML']].map(([k, l]) => <button key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{l}</button>)}</div>
+        {!isKorlap && korlaps.length > 0 && (
+          <select className="fsel" value={fKorlap} onChange={(e) => setFKorlap(e.target.value)}>
+            <option value="">Semua Korlap</option>
+            {korlaps.map((k) => <option key={k.id} value={k.id}>{k.full_name || k.username}</option>)}
+          </select>
+        )}
         <select className="fsel" value={fNo} onChange={(e) => setFNo(e.target.value)}>
           <option value="">Semua Nomor</option>
           <option value="yes">Sudah bernomor</option>
@@ -181,7 +207,7 @@ export default function SuratNomor() {
           <option value="no">Belum di kantor</option>
         </select>
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama atau nomor…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        {(fNo || fUp || fKantor || q) && <button type="button" className="linkish reset-f" onClick={() => { setFNo(''); setFUp(''); setFKantor(''); setQ(''); }}>Reset</button>}
+        {(fNo || fUp || fKantor || q || fKorlap) && <button type="button" className="linkish reset-f" onClick={() => { setFNo(''); setFUp(''); setFKantor(''); setQ(''); setFKorlap(''); }}>Reset</button>}
         <Button variant="ghost" icon="list" onClick={() => setGen({ pattern: `B-{n}/6405/KP.650/{mm}/{yyyy}`, start: '001', tanggal: '', overwrite: false })}>Isi berurutan</Button>
         <a className="linkish" href="./templates/template-nomor-surat.xlsx" download><Icon name="download" size={16} /> Template</a>
       </div>

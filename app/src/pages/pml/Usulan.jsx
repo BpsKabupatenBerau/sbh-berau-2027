@@ -194,8 +194,15 @@ export default function Usulan() {
           {shown.map((u) => (
             <div key={u.id} className="row static">
               <span className="row-tx">
-                <b>{u.usulan}{u.kode_usulan && <span className="chip chip-ok" style={{ marginLeft: 8 }}>Kode {u.kode_usulan}</span>}</b>
+                <b>{u.usulan}{' '}
+                  {(u.status || 'menunggu') === 'disetujui'
+                    ? <span className="chip chip-ok">Disetujui{u.kode_usulan ? ` · Kode ${u.kode_usulan}` : ''}</span>
+                    : u.status === 'ditolak' ? <span className="chip chip-err">Ditolak</span>
+                      : <span className="chip chip-warn">Menunggu</span>}</b>
                 <small>{u.jenis === 'kualitas_baru' ? `Kualitas · ${u.nama_komoditas}` : `Komoditas · ${u.kelompok}`} · NKS {u.nks} · {u.nama_pml || 'PML'}{u.user_id === uid ? ' · Anda' : ''} · {fmtDateTime(u.created_at)}</small>
+                {u.status === 'ditolak' && (u.alasan_tolak || u.kode_benar) && (
+                  <small className="t-err">Alasan: {u.alasan_tolak || '—'}{u.kode_benar && <> · gunakan kode <b className="mono">{u.kode_benar}</b></>}</small>
+                )}
               </span>
             </div>
           ))}

@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { Icon, useToast, Spinner, Modal } from './ui';
+import { Icon, useToast, Spinner, Modal, Button } from './ui';
 import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { queuedFor, flushQueue, onQueueChange } from '../lib/uploads';
-import { pushSupported, pushActive, syncPush } from '../lib/push';
+import { pushSupported, pushActive, syncPush, PUSH_ASKED_KEY, pendingReads, queueRead, clearReads, closeTray } from '../lib/push';
+import { startUpdateWatch, onUpdate, updateReady } from '../lib/version';
 
 export const APP_NAME = 'SPKRT 2027';
 
@@ -122,8 +123,8 @@ function QueueBanner() {
 const NOTIF_SEEN_KEY = 'spkrt-notif-shown';
 function loadShown() { try { return new Set(JSON.parse(localStorage.getItem(NOTIF_SEEN_KEY) || '[]')); } catch { return new Set(); } }
 function saveShown(set) { try { localStorage.setItem(NOTIF_SEEN_KEY, JSON.stringify([...set].slice(-50))); } catch { /* private mode */ } }
-async function showPhoneNotif(title, body, tag) {
-  const opts = { body, tag, icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { url: './#/' } };
+async function showPhoneNotif(title, body, tag, id) {
+  const opts = { body, tag, icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { url: './#/', id } };
   try {
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
     if (reg) { await reg.showNotification(title, opts); return; }
@@ -137,11 +138,20 @@ function NotifBanner() {
   const nav = useNavigate();
   const [notifs, setNotifs] = useState([]);
   const shown = useRef(loadShown());   // honor alerts already pushed to the phone (survives reloads)
+  const hidden = useRef(new Set());    // closed in this session: never re-shown, even if the server write is still pending
+  const markSeenRef = useRef(null);
   const [perm, setPerm] = useState(() => (typeof Notification !== 'undefined' ? Notification.permission : 'denied'));
   const load = useCallback(async () => {
     if (!uid) return;
+    // Notifications tapped or swiped away on the phone (or whose in-app close failed to save): mark read first.
+    const reads = await pendingReads();
+    if (reads.length) {
+      reads.forEach((id) => hidden.current.add(id));
+      const { error } = await supabase.from('notifications').update({ seen: true }).in('id', reads).eq('user_id', uid);
+      if (!error) clearReads(reads);
+    }
     const { data } = await supabase.from('notifications').select('*').eq('user_id', uid).eq('seen', false).order('updated_at', { ascending: false });
-    const rows = data || [];
+    const rows = (data || []).filter((n) => !hidden.current.has(n.id));
     setNotifs(rows);
     // Push each unread honor alert to the phone once, when notification permission is granted.
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && !pushActive()) {
@@ -149,17 +159,18 @@ function NotifBanner() {
         const key = `${n.id}:${n.updated_at || n.count}`;
         if (shown.current.has(key)) return;
         shown.current.add(key); saveShown(shown.current);
-        showPhoneNotif('SPKRT 2027 · Info Honor', n.message || 'Honor Anda sedang dalam proses pencairan.', `honor-${n.id}`);
+        showPhoneNotif('SPKRT 2027 · Info Honor', n.message || 'Honor Anda sedang dalam proses pencairan.', `honor-${n.id}`, n.id);
       });
     }
   }, [uid]);
   useEffect(() => {
-    if (uid && typeof Notification !== 'undefined' && Notification.permission === 'granted') syncPush().catch(() => {});
+    if (uid && typeof Notification !== 'undefined' && Notification.permission === 'granted') syncPush().catch(() => {});   // skipped if switched off in Akun
   }, [uid]);
   useEffect(() => {   // tap on a phone notification while the app is open -> go to its page
     if (!('serviceWorker' in navigator)) return undefined;
     const onMsg = (e) => {
       if (e.data?.type !== 'spkrt-open') return;
+      if (e.data.id) markSeenRef.current?.(e.data.id);
       try { const h = new URL(e.data.url).hash; if (h) window.location.hash = h; } catch { /* ignore */ }
     };
     navigator.serviceWorker.addEventListener('message', onMsg);
@@ -178,11 +189,20 @@ function NotifBanner() {
     if (typeof Notification === 'undefined') return;
     try {
       const r = await Notification.requestPermission(); setPerm(r);
-      if (r === 'granted') { await syncPush().catch(() => false); load(); }
+      if (r === 'granted') { await syncPush({ force: true }).catch(() => false); load(); }
     } catch { /* ignore */ }
   };
 
-  const dismiss = (n) => { setNotifs((x) => x.filter((m) => m.id !== n.id)); supabase.from('notifications').update({ seen: true }).eq('id', n.id).then(() => {}); };
+  // Close = read everywhere: hide now, remove it from the phone tray, save it; if saving fails, retry on the next check.
+  async function markSeen(id) {
+    hidden.current.add(id);
+    setNotifs((x) => x.filter((m) => m.id !== id));
+    closeTray(id);
+    const { error } = await supabase.from('notifications').update({ seen: true }).eq('id', id);
+    if (error) queueRead(id);
+  }
+  markSeenRef.current = markSeen;
+  const dismiss = (n) => { markSeen(n.id); };
   const open = (n) => { dismiss(n); nav(n.kind === 'review_due' ? '/verifikasi' : n.kind === 'honor' ? '/' : (profile.role === 'ppl' ? '/status' : '/')); };
 
   return notifs.map((n) => (
@@ -204,33 +224,40 @@ function NotifBanner() {
   ));
 }
 
-/** Ask PPL/PML/korlap once to allow phone notifications (Web Push: arrives even when the app is closed). */
-const PUSH_ASK_KEY = 'spkrt-push-ask-later';
-function PushPrompt() {
+/** One-time popup asking PPL/PML/korlap to allow phone notifications (Web Push: arrives even when
+ *  the app is closed). Once answered or closed it never shows again on that phone; Akun page has the switch. */
+function PushPopup() {
   const { profile } = useAuth();
-  const [state, setState] = useState(() => (pushSupported() ? Notification.permission : 'unsupported'));
-  const [later, setLater] = useState(() => { try { return Number(localStorage.getItem(PUSH_ASK_KEY) || 0) > Date.now(); } catch { return false; } });
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!['ppl', 'pml', 'korlap'].includes(profile.role) || state !== 'default' || later) return null;
+  useEffect(() => {
+    if (!['ppl', 'pml', 'korlap'].includes(profile.role) || !pushSupported() || Notification.permission !== 'default') return undefined;
+    let asked = false;
+    try { asked = !!localStorage.getItem(PUSH_ASKED_KEY); } catch { /* private mode */ }
+    if (asked) return undefined;
+    const t = setTimeout(() => setOpen(true), 1500);   // let the home screen appear first
+    return () => clearTimeout(t);
+  }, [profile.role]);
+  const done = () => { try { localStorage.setItem(PUSH_ASKED_KEY, '1'); } catch { /* private mode */ } setOpen(false); };
   const enable = async () => {
     setBusy(true);
     try {
       const r = await Notification.requestPermission();
-      if (r === 'granted') await syncPush().catch(() => false);
-      setState(r);
-    } catch { setState('denied'); }
-    setBusy(false);
+      if (r === 'granted') await syncPush({ force: true }).catch(() => false);
+    } catch { /* ignore */ }
+    setBusy(false); done();
   };
-  const snooze = () => { try { localStorage.setItem(PUSH_ASK_KEY, String(Date.now() + 3 * 864e5)); } catch { /* ignore */ } setLater(true); };
   return (
-    <div className="alert alert-info notif">
-      <Icon name="alert" />
-      <span className="notif-tx">
-        <span><b>Aktifkan notifikasi HP</b> agar info berkas &amp; honor tetap masuk walau aplikasi ditutup.</span>
-        <button type="button" className="notif-perm" disabled={busy} onClick={enable}>{busy ? 'Memproses…' : 'Aktifkan'}</button>
-      </span>
-      <button className="notif-x" aria-label="Nanti saja" title="Nanti saja" onClick={snooze}><Icon name="x" size={16} /></button>
-    </div>
+    <Modal open={open} title="Aktifkan notifikasi HP?" onClose={done}
+           footer={<div className="btn-row" style={{ flex: 1 }}>
+             <Button variant="ghost" onClick={done}>Nanti saja</Button>
+             <Button icon="check" busy={busy} onClick={enable}>Aktifkan</Button></div>}>
+      <div className="push-pop">
+        <span className="push-pop-ic"><Icon name="alert" size={30} /></span>
+        <p>Info {profile.role === 'korlap' ? <><b>berkas baru yang menunggu verifikasi</b></> : <><b>berkas yang sudah diverifikasi</b> dan <b>pencairan honor</b></>} langsung masuk ke HP, <b>walau aplikasi sedang ditutup</b>.</p>
+        <p className="muted">Bisa diubah kapan saja di menu <b>Akun</b>.</p>
+      </div>
+    </Modal>
   );
 }
 
@@ -239,6 +266,14 @@ export default function Shell({ children }) {
   const nav = useNavigate();
   const loc = useLocation();
   const [menu, setMenu] = useState(false);
+  // New version deployed while the app is open: banner now, reload on the next page change.
+  const [newVersion, setNewVersion] = useState(updateReady());
+  useEffect(() => { startUpdateWatch(); return onUpdate(() => setNewVersion(true)); }, []);
+  const lastPath = useRef(loc.pathname);
+  useEffect(() => {
+    if (loc.pathname !== lastPath.current && updateReady()) { window.location.reload(); return; }
+    lastPath.current = loc.pathname;
+  }, [loc.pathname]);
   // Monthly phase gate: PPL/PML only see the menus of phases active this month (default: pendataan on).
   const [phase, setPhase] = useState({ pemutakhiran_on: false, pendataan_on: true });
   useEffect(() => {
@@ -296,8 +331,13 @@ export default function Shell({ children }) {
 
       <main className="main">
         <QueueBanner />
+        {newVersion && (
+          <div className="alert alert-info click" onClick={() => window.location.reload()}>
+            <Icon name="refresh" /><span><b>Versi baru SPKRT tersedia.</b> Ketuk untuk memuat ulang (otomatis saat pindah halaman).</span>
+          </div>
+        )}
         <NotifBanner />
-        <PushPrompt />
+        <PushPopup />
         {sampleChanged && (
           <div className="alert alert-info click" onClick={() => window.location.reload()}>
             <Icon name="refresh" /><span><b>Daftar sampel diperbarui.</b> Ketuk untuk muat ulang.</span>

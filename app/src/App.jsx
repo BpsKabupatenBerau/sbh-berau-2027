@@ -15,31 +15,36 @@ import Transportasi from './pages/field/Transportasi';
 import Capture from './pages/field/Capture';
 import SuratTugas from './pages/field/SuratTugas';
 import Kendaraan from './pages/field/Kendaraan';
-const Materi = lazy(() => import('./pages/Materi'));
-const Fase = lazy(() => import('./pages/admin/Fase'));
+import { reloadOnceForChunk } from './lib/version';
+
+// A page's code file can vanish when a new version is deployed while the app is open:
+// reload once to get the new version instead of crashing.
+const lazyRetry = (load) => lazy(() => load().catch(reloadOnceForChunk));
+const Materi = lazyRetry(() => import('./pages/Materi'));
+const Fase = lazyRetry(() => import('./pages/admin/Fase'));
 
 // Loaded only when needed, so a public visitor never downloads the authed app.
-const NksDetail = lazy(() => import('./pages/NksDetail'));
-const PmlHome = lazy(() => import('./pages/pml/Home'));
-const PmlUsulan = lazy(() => import('./pages/pml/Usulan'));
-const RutaDocs = lazy(() => import('./pages/pml/RutaDocs'));
-const Dashboard = lazy(() => import('./pages/admin/Dashboard'));
-const Review = lazy(() => import('./pages/admin/Review'));
-const Rekap = lazy(() => import('./pages/admin/Rekap'));
-const Samples = lazy(() => import('./pages/admin/Samples'));
-const Users = lazy(() => import('./pages/admin/Users'));
-const SuratNomor = lazy(() => import('./pages/admin/SuratNomor'));
-const UsulanMasuk = lazy(() => import('./pages/admin/UsulanMasuk'));
-const Master = lazy(() => import('./pages/admin/Master'));
-const Katalog = lazy(() => import('./pages/public/Katalog'));
-const AdminRekapBL = lazy(() => import('./pages/admin/RekapBL'));
-const PmlRekapBL = lazy(() => import('./pages/pml/RekapBL'));
-const Penerimaan = lazy(() => import('./pages/office/Penerimaan'));
-const Batching = lazy(() => import('./pages/office/Batching'));
-const Entri = lazy(() => import('./pages/office/Entri'));
-const Fasih = lazy(() => import('./pages/admin/Fasih'));
-const Honor = lazy(() => import('./pages/admin/Honor'));
-const HonorDetail = lazy(() => import('./pages/admin/HonorDetail'));
+const NksDetail = lazyRetry(() => import('./pages/NksDetail'));
+const PmlHome = lazyRetry(() => import('./pages/pml/Home'));
+const PmlUsulan = lazyRetry(() => import('./pages/pml/Usulan'));
+const RutaDocs = lazyRetry(() => import('./pages/pml/RutaDocs'));
+const Dashboard = lazyRetry(() => import('./pages/admin/Dashboard'));
+const Review = lazyRetry(() => import('./pages/admin/Review'));
+const Rekap = lazyRetry(() => import('./pages/admin/Rekap'));
+const Samples = lazyRetry(() => import('./pages/admin/Samples'));
+const Users = lazyRetry(() => import('./pages/admin/Users'));
+const SuratNomor = lazyRetry(() => import('./pages/admin/SuratNomor'));
+const UsulanMasuk = lazyRetry(() => import('./pages/admin/UsulanMasuk'));
+const Master = lazyRetry(() => import('./pages/admin/Master'));
+const Katalog = lazyRetry(() => import('./pages/public/Katalog'));
+const AdminRekapBL = lazyRetry(() => import('./pages/admin/RekapBL'));
+const PmlRekapBL = lazyRetry(() => import('./pages/pml/RekapBL'));
+const Penerimaan = lazyRetry(() => import('./pages/office/Penerimaan'));
+const Batching = lazyRetry(() => import('./pages/office/Batching'));
+const Entri = lazyRetry(() => import('./pages/office/Entri'));
+const Fasih = lazyRetry(() => import('./pages/admin/Fasih'));
+const Honor = lazyRetry(() => import('./pages/admin/Honor'));
+const HonorDetail = lazyRetry(() => import('./pages/admin/HonorDetail'));
 
 const ROUTES = {
   ppl: (

@@ -4,6 +4,7 @@ import { useAuth } from '../../lib/auth';
 import { putRaw, removeFiles, signedUrl } from '../../lib/uploads';
 import { fmtDateTime, ymNow, triwulanOf, TRIWULAN } from '../../lib/period';
 import { Page, Card, Button, Icon, Loading, Empty, Modal, useToast, usePaged, Pager } from '../../components/ui';
+import { countKomoditas } from '../../lib/pdfcount';
 
 /** "6405_00059_002_LAZUARDY MASRUR.pdf" -> { nks:'00059', nus:'002' } (lenient about separators). */
 export function parseRekapName(name) {
@@ -42,6 +43,7 @@ export default function RekapBL() {
   const [plan, setPlan] = useState(null);   // pending bulk upload
   const [prog, setProg] = useState(null);
   const [del, setDel] = useState(null);
+  const [counting, setCounting] = useState(null);   // { done, total } while counting existing PDFs
 
   async function load() {
     setRows(null);
@@ -101,10 +103,12 @@ export default function RekapBL() {
         const x = good[i++];
         const path = `${uid}/rekap_bl/${per.tahun}-T${per.tw}/${x.r.nks}_${x.r.no_urut}_${Date.now().toString(36)}.pdf`;
         try {
+          const jumlah = await countKomoditas(x.f).catch(() => null);   // commodity rows read from the PDF
           await putRaw(path, x.f, 'application/pdf', false);
           const old = byRuta.get(x.r.id)?.file_path;
           const { error } = await supabase.from('rekap_bl').upsert({
             ruta_id: x.r.id, tahun: per.tahun, triwulan: per.tw, file_path: path, file_name: x.f.name, uploaded_by: uid,
+            jumlah_komoditas: jumlah,
           }, { onConflict: 'ruta_id,tahun,triwulan' });
           if (error) { await removeFiles([path]); throw error; }
           if (old && old !== path) removeFiles([old]).catch(() => {});
@@ -117,6 +121,32 @@ export default function RekapBL() {
     if (failed.length) toast(`${failed.length} berkas gagal: ${failed[0]}`, 'err');
     else toast(`${good.length} rekap BL terunggah`, 'ok');
     load();
+  }
+
+  // PDFs uploaded before the count existed (or unreadable at upload): read them now.
+  const uncounted = useMemo(() => (rows || []).filter((b) => b.file_path && b.jumlah_komoditas == null), [rows]);
+  async function countExisting() {
+    const todo = [...uncounted];
+    setCounting({ done: 0, total: todo.length });
+    let i = 0, ok = 0;
+    const worker = async () => {
+      while (i < todo.length) {
+        const b = todo[i++];
+        try {
+          const u = await signedUrl(b.file_path);
+          const res = u ? await fetch(u) : null;
+          const n = res?.ok ? await countKomoditas(await res.blob()) : null;
+          if (n != null) {
+            const { error } = await supabase.from('rekap_bl').update({ jumlah_komoditas: n }).eq('id', b.id);
+            if (!error) { ok += 1; setRows((rs) => rs.map((x) => (x.id === b.id ? { ...x, jumlah_komoditas: n } : x))); }
+          }
+        } catch { /* skip this file */ }
+        setCounting((c) => ({ ...c, done: c.done + 1 }));
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    setCounting(null);
+    toast(ok === todo.length ? `Jumlah komoditas terhitung untuk ${ok} berkas` : `${ok} dari ${todo.length} berkas terhitung; sisanya tidak terbaca`, ok === todo.length ? 'ok' : 'err');
   }
 
   async function remove() {
@@ -152,14 +182,19 @@ export default function RekapBL() {
         )}
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari NKS, nama KRT, desa…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         {(fKec || filter !== 'all' || q) && <button type="button" className="linkish reset-f" onClick={() => { setFKec(''); setFilter('all'); setQ(''); }}>Reset</button>}
+        {uncounted.length > 0 && (
+          <Button variant="ghost" icon="list" busy={!!counting} onClick={countExisting}>
+            {counting ? `Menghitung ${counting.done}/${counting.total}…` : `Hitung jumlah komoditas (${uncounted.length})`}
+          </Button>
+        )}
       </div>
-      <p className="hint" style={{ justifyContent: 'flex-start' }}>Nama berkas: <span className="mono">6405_NKS_NUS_NAMA.pdf</span>, mis. <span className="mono">6405_00059_002_LAZUARDY.pdf</span>. Pilih banyak berkas sekaligus.</p>
+      <p className="hint" style={{ justifyContent: 'flex-start' }}>Nama berkas: <span className="mono">6405_NKS_NUS_NAMA.pdf</span>, mis. <span className="mono">6405_00059_002_LAZUARDY.pdf</span>. Pilih banyak berkas sekaligus. Jumlah komoditas dihitung otomatis dari isi PDF.</p>
 
       {!rows ? <Loading /> : !list.length ? <Empty icon="layers" title="Tidak ada data">Unggah PDF rekap BL atau ubah filter.</Empty> : (
         <Card className="table-card">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>NKS</th><th>No.</th><th>Nama KRT</th><th>Berkas</th><th>Pemeriksaan PML</th><th>Catatan</th><th /></tr></thead>
+              <thead><tr><th>NKS</th><th>No.</th><th>Nama KRT</th><th>Berkas</th><th className="num">Jumlah komoditas</th><th>Pemeriksaan PML</th><th>Catatan</th><th /></tr></thead>
               <tbody>
                 {pg.slice.map(({ r, b }) => (
                   <tr key={r.id} className={b?.pml_status === 'masalah' ? 'bad' : ''}>
@@ -168,6 +203,7 @@ export default function RekapBL() {
                     <td>{r.nama_krt}</td>
                     <td>{b ? <button className="linkish" onClick={() => openPdf(b.file_path, toast)}><Icon name="file" size={16} /> Buka PDF</button> : <span className="muted">—</span>}
                       {b && <small className="block muted">{fmtDateTime(b.uploaded_at)}</small>}</td>
+                    <td className="num">{!b ? <span className="muted">—</span> : b.jumlah_komoditas != null ? <b>{b.jumlah_komoditas}</b> : <span className="muted" title="Belum terhitung — klik Hitung jumlah komoditas">?</span>}</td>
                     <td><RekapChip r={b} />{b?.pml_checked_at && <small className="block muted">{fmtDateTime(b.pml_checked_at)}</small>}</td>
                     <td style={{ maxWidth: 260 }}>{b?.pml_note || ''}</td>
                     <td className="row-actions">{b && <button className="icon-btn" title="Hapus" onClick={() => setDel(b)}><Icon name="x" size={18} /></button>}</td>

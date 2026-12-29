@@ -36,18 +36,19 @@ export function buildMessage(evt, role) {
   const rec = evt.record, old = evt.old_record || {};
   const isNew = evt.type === 'INSERT';
   const tag = `${rec.kind}-${rec.id}`;   // one coalesced row = one notification that updates in place
+  const id = rec.id;                     // lets the phone report it as read when tapped / swiped away
   if (rec.kind === 'review_due') {
-    return { title: 'SPKRT 2027 · Verifikasi', body: `${rec.count} berkas baru menunggu diverifikasi.`, url: './#/verifikasi', tag, renotify: isNew };
+    return { title: 'SPKRT 2027 · Verifikasi', body: `${rec.count} berkas baru menunggu diverifikasi.`, url: './#/verifikasi', tag, id, renotify: isNew };
   }
   if (rec.kind === 'reviewed') {
     const moreRejected = (rec.rejected || 0) > (old.rejected || 0);
     return {
       title: 'SPKRT 2027 · Berkas diverifikasi',
       body: `${rec.count} berkas Anda telah diverifikasi${rec.rejected ? ` (${rec.rejected} ditolak)` : ''}.`,
-      url: role === 'ppl' ? './#/status' : './#/', tag, renotify: isNew || moreRejected,
+      url: role === 'ppl' ? './#/status' : './#/', tag, id, renotify: isNew || moreRejected,
     };
   }
-  return { title: 'SPKRT 2027 · Info Honor', body: rec.message || 'Honor Anda sedang dalam proses pencairan.', url: './#/', tag, renotify: true };
+  return { title: 'SPKRT 2027 · Info Honor', body: rec.message || 'Honor Anda sedang dalam proses pencairan.', url: './#/', tag, id, renotify: true };
 }
 
 export default async function handler(req, res) {

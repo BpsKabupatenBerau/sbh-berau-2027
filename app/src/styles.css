@@ -611,3 +611,16 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .pemslot-meta .linkish { align-self: flex-start; }
 .pick-sheet { display: flex; gap: 10px; }
 .pick-sheet .drop { flex: 1; flex-direction: column; gap: 6px; padding: 18px 10px; }
+
+/* "Aktifkan notifikasi HP" popup */
+.push-pop { text-align: center; }
+.push-pop-ic { display: inline-grid; place-items: center; width: 62px; height: 62px; border-radius: 50%;
+  background: color-mix(in srgb, var(--brand) 12%, #fff); color: var(--brand); margin: 2px 0 10px; }
+.push-pop p { margin: 6px 0; line-height: 1.55; }
+
+/* Usulan review */
+.usl-ctx { background: var(--brand-ll); border-radius: 10px; padding: 10px 12px; }
+.usl-act { white-space: nowrap; }
+.usl-act .btn { padding: 6px 12px; min-height: 34px; font-size: 13.5px; }
+.usl-act > * + * { margin-left: 6px; }
+.lbl { font-weight: 600; font-size: 14px; margin-bottom: 6px; }

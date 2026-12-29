@@ -22,8 +22,14 @@ window.addEventListener('unhandledrejection', (e) => fatal(e.reason));
 import('./App.jsx')
   .then(({ default: App }) => {
     createRoot(document.getElementById('root')).render(createElement(StrictMode, null, createElement(App)));
+    setTimeout(() => { try { sessionStorage.removeItem('spkrt-chunk-reload'); } catch { /* private mode */ } }, 15000);
   })
-  .catch(fatal);
+  .catch((err) => {
+    // App file missing after a new deploy: reload once (self-contained, no other file needed).
+    let tried = false;
+    try { tried = !!sessionStorage.getItem('spkrt-chunk-reload'); sessionStorage.setItem('spkrt-chunk-reload', '1'); } catch { /* private mode */ }
+    if (tried) fatal(err); else window.location.reload();
+  });
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

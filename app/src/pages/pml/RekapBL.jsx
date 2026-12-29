@@ -76,7 +76,8 @@ export default function PmlRekapBL() {
                       <div className="rekap-top">
                         <span className="num">{r.no_urut}</span>
                         <span className="row-tx"><b>{r.nama_krt}</b>
-                          <small>{b ? (b.pml_checked ? `Dicek ${fmtDateTime(b.pml_checked_at)}` : `Diunggah ${fmtDateTime(b.uploaded_at)}`) : 'Belum diunggah admin'}</small></span>
+                          <small>{b ? (b.pml_checked ? `Dicek ${fmtDateTime(b.pml_checked_at)}` : `Diunggah ${fmtDateTime(b.uploaded_at)}`) : 'Belum diunggah admin'}
+                            {b?.jumlah_komoditas != null && <> · <b>{b.jumlah_komoditas} komoditas</b></>}</small></span>
                         <RekapChip r={b} />
                       </div>
                       {b?.pml_note && <div className="rekap-note"><Icon name="alert" size={16} /> {b.pml_note}</div>}
