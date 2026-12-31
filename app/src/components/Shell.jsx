@@ -268,6 +268,16 @@ export default function Shell({ children }) {
   const nav = useNavigate();
   const loc = useLocation();
   const [menu, setMenu] = useState(false);
+  const [sbHidden, setSbHidden] = useState(() => {
+    try { return localStorage.getItem('spkrt-sb-hide') === '1'; } catch { return false; }
+  });
+  const [sbPeek, setSbPeek] = useState(false);
+  const toggleSb = () => setSbHidden((v) => {
+    const next = !v;
+    try { localStorage.setItem('spkrt-sb-hide', next ? '1' : '0'); } catch { /* private mode */ }
+    if (!next) setSbPeek(false);
+    return next;
+  });
   // New version deployed while the app is open: banner now, reload on the next page change.
   const [newVersion, setNewVersion] = useState(updateReady());
   useEffect(() => { startUpdateWatch(); return onUpdate(() => setNewVersion(true)); }, []);
@@ -314,11 +324,24 @@ export default function Shell({ children }) {
   const restActive = rest.some((it) => (it.end ? loc.pathname === it.to : loc.pathname.startsWith(it.to)));
 
   return (
-    <div className={`shell shell-${profile.role}`}>
-      <aside className="sidebar">
+    <div className={`shell shell-${profile.role}${sbHidden ? ' sb-hidden' : ''}${sbHidden && sbPeek ? ' sb-peek' : ''}`}>
+      {sbHidden && (
+        <>
+          <div className="sb-edge" onMouseEnter={() => setSbPeek(true)} aria-hidden="true" />
+          <button type="button" className="sb-open-btn" onClick={toggleSb} title="Tampilkan panel" aria-label="Tampilkan panel">
+            <Icon name="menu" size={20} />
+          </button>
+        </>
+      )}
+      <aside className="sidebar" onMouseLeave={() => sbHidden && setSbPeek(false)}>
         <div className="sb-brand">
           <div className="logo">SPKRT</div>
-          <div><b>{APP_NAME}</b><small>BPS Kabupaten Berau</small></div>
+          <div style={{ minWidth: 0, flex: 1 }}><b>{APP_NAME}</b><small>BPS Kabupaten Berau</small></div>
+          <button type="button" className="sb-toggle" onClick={toggleSb}
+                  title={sbHidden ? 'Sematkan panel' : 'Sembunyikan panel'}
+                  aria-label={sbHidden ? 'Sematkan panel' : 'Sembunyikan panel'}>
+            <Icon name={sbHidden ? 'right' : 'left'} size={18} />
+          </button>
         </div>
         <nav className="sb-nav">
           {items.map((it) => [

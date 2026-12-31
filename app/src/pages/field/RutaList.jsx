@@ -1,11 +1,17 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
-import { errMsg } from '../../lib/supabase';
-import { currentPeriod, monthStartPeriod, shiftPeriod, cmpPeriod, periodTitle, periodRangeLabel, periodFromParams, periodQuery, isMonthly } from '../../lib/period';
+import { supabase, errMsg } from '../../lib/supabase';
+import { currentPeriod, monthStartPeriod, shiftPeriod, cmpPeriod, periodTitle, periodRangeLabel, periodFromParams, periodQuery, isMonthly, triwulanOf } from '../../lib/period';
 import { onQueueChange } from '../../lib/uploads';
-import { Page, Card, Chip, Loading, Empty, PeriodPicker, Icon, GoButton, useToast } from '../../components/ui';
-import { loadMyRuta, loadPeriodUploads, loadQueuedKeys, loadMonthApproval, statusOf } from '../ppl/data';
+import { Page, Card, Chip, Button, Loading, Empty, PeriodPicker, Icon, GoButton, Modal, useToast } from '../../components/ui';
+import { loadMyRuta, loadAvailablePengganti, loadPeriodUploads, loadQueuedKeys, loadMonthApproval, statusOf } from '../ppl/data';
+
+const REPLACE_REASONS = [
+  ['2', '2 — Tidak ada ART/responden yang dapat memberikan jawaban hingga masa pencacahan berakhir'],
+  ['3', '3 — Responden menolak diwawancarai'],
+  ['4', '4 — Rumah tangga sudah pindah atau bangunan sensus sudah tidak ada'],
+];
 
 const CFG = {
   kunjungan:  { title: 'Pendataan',  base: '/pendataan',  hint: 'Ketuk ruta untuk mengambil foto pendataan.' },
@@ -34,6 +40,37 @@ export default function RutaList({ kind }) {
   const monthStart = monthStartPeriod(kind);
   const per = periodFromParams(sp, kind);
   const [d, setD] = useState(null);
+  const [rep, setRep] = useState(null);          // { ruta, pool, penggantiId, reason, note }
+  const [repBusy, setRepBusy] = useState(false);
+
+  async function openReplace(ruta) {
+    setRep({ ruta, pool: null, penggantiId: '', reason: '', note: '' });
+    try {
+      const pool = await loadAvailablePengganti(ruta.nks);
+      setRep((x) => (x && x.ruta.id === ruta.id ? { ...x, pool } : x));
+    } catch (e) {
+      toast(errMsg(e), 'err');
+      setRep(null);
+    }
+  }
+
+  async function submitReplace() {
+    if (!rep?.penggantiId || !rep?.reason) return;
+    setRepBusy(true);
+    const { error } = await supabase.rpc('replace_sample', {
+      p_utama_id: rep.ruta.id,
+      p_pengganti_id: Number(rep.penggantiId),
+      p_reason_code: rep.reason,
+      p_tahun: per.year,
+      p_triwulan: triwulanOf(per.month),
+      p_note: rep.note || null,
+    });
+    setRepBusy(false);
+    if (error) return toast(errMsg(error), 'err');
+    toast('Sampel berhasil diganti dengan sampel pengganti', 'ok');
+    setRep(null);
+    load();
+  }
 
   async function load() {
     try {
@@ -92,10 +129,17 @@ export default function RutaList({ kind }) {
                 <div key={r.id} className="row">
                   <button className="row-main" onClick={() => nav(`${cfg.base}/${r.id}?${periodQuery(per)}`)}>
                     <span className={`num num-${st}`}>{st === 'approved' ? '✓' : String(i + 1).padStart(2, '0')}</span>
-                    <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. sampel {r.no_urut}</small></span>
+                    <span className="row-tx">
+                      <b>{r.nama_krt || '(tanpa nama)'}</b>
+                      <small>No. sampel {r.no_urut}{r.jenis_sampel === 'pengganti' ? ' · Pengganti' : ''}</small>
+                    </span>
                     <Chip status={st} />
                     <Icon name="right" className="row-arw" />
                   </button>
+                  {kind === 'kunjungan' && r.jenis_sampel === 'utama' && !r.replaced_by_id && (
+                    <button type="button" className="linkish" style={{ padding: '0 8px', fontSize: 12, whiteSpace: 'nowrap' }}
+                            title="Ganti dengan sampel pengganti" onClick={(e) => { e.stopPropagation(); openReplace(r); }}>Ganti</button>
+                  )}
                   <GoButton lat={r.latitude} lng={r.longitude} />
                 </div>
               );
@@ -104,6 +148,46 @@ export default function RutaList({ kind }) {
         </div>
       ))}
       <p className="hint center">{cfg.hint}</p>
+
+      <Modal open={!!rep} title="Ganti Sampel Utama" onClose={() => !repBusy && setRep(null)}
+             footer={<div className="btn-row" style={{ flex: 1 }}>
+               <Button variant="ghost" onClick={() => setRep(null)}>Batal</Button>
+               <Button busy={repBusy} disabled={!rep?.penggantiId || !rep?.reason || !rep?.pool?.length} onClick={submitReplace}>Konfirmasi Ganti</Button>
+             </div>}>
+        {rep && (
+          <div className="form">
+            <p className="hint" style={{ margin: 0, justifyContent: 'flex-start' }}>
+              Sampel utama yang diganti: <b>{rep.ruta.nama_krt}</b> (NKS {rep.ruta.nks} · No. {rep.ruta.no_urut})
+            </p>
+            {!rep.pool ? <Loading /> : !rep.pool.length ? (
+              <Empty icon="users" title="Tidak ada sampel pengganti">Semua sampel pengganti di NKS ini sudah terpakai atau belum ditentukan oleh admin.</Empty>
+            ) : (
+              <>
+                <label>Pilih Sampel Pengganti
+                  <select value={rep.penggantiId} onChange={(e) => setRep((x) => ({ ...x, penggantiId: e.target.value }))}>
+                    <option value="">— pilih pengganti —</option>
+                    {rep.pool.map((p) => (
+                      <option key={p.id} value={p.id}>No. {p.no_urut} — {p.nama_krt}{p.alamat ? ` (${p.alamat})` : ''}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Alasan Penggantian
+                  <select value={rep.reason} onChange={(e) => setRep((x) => ({ ...x, reason: e.target.value }))}>
+                    <option value="">— pilih alasan —</option>
+                    {REPLACE_REASONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                  </select>
+                </label>
+                <label>Catatan (opsional)
+                  <input value={rep.note} placeholder="Keterangan tambahan jika perlu" onChange={(e) => setRep((x) => ({ ...x, note: e.target.value }))} />
+                </label>
+                <p className="hint" style={{ margin: 0, justifyContent: 'flex-start' }}>
+                  Sampel pengganti yang sudah dipilih tidak dapat digunakan lagi untuk mengganti sampel lain.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
     </Page>
   );
 }

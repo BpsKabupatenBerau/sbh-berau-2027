@@ -5,11 +5,23 @@ import { queuedFor } from '../../lib/uploads';
 export async function loadMyRuta() {
   const [{ data: nks, error: e1 }, { data: ruta, error: e2 }] = await Promise.all([
     supabase.from('nks').select('nks, kecamatan, desa, sls, sub, ppl_id, pml_id').order('nks'),
-    supabase.from('ruta').select('id, nks, no_urut, nama_krt, alamat, latitude, longitude').eq('active', true).order('nks').order('no_urut'),
+    supabase.from('ruta').select('id, nks, no_urut, nama_krt, alamat, latitude, longitude, jenis_sampel, replaces_id, replaced_by_id, replace_reason').eq('active', true).order('nks').order('no_urut'),
   ]);
   if (e1 || e2) throw e1 || e2;
   const info = Object.fromEntries((nks || []).map((n) => [n.nks, n]));
   return { nks: nks || [], ruta: (ruta || []).map((r) => ({ ...r, info: info[r.nks] })) };
+}
+
+/** Unused pengganti samples for a given NKS (never already selected to replace another sample). */
+export async function loadAvailablePengganti(nks) {
+  const { data, error } = await supabase.from('ruta')
+    .select('id, nks, no_urut, nama_krt, alamat, golongan, pendidikan_kk, jumlah_ak, replaces_id')
+    .eq('nks', nks)
+    .eq('jenis_sampel', 'pengganti')
+    .is('replaces_id', null)
+    .order('no_urut');
+  if (error) throw error;
+  return data || [];
 }
 
 /** The 30 "updating" ruta for one quarter, limited by RLS to the user's assigned NKS, with NKS info. */
