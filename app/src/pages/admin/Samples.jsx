@@ -106,6 +106,7 @@ export default function Samples() {
   const [fKorlap, setFKorlap] = useState('');
   const [fPml, setFPml] = useState('');
   const [fPpl, setFPpl] = useState('');
+  const [fTodo, setFTodo] = useState('');   // Pemutakhiran progress: todo | keb | elig | done | none
   const [edit, setEdit] = useState(null);
   const [rutaOf, setRutaOf] = useState(null);
   const [updOf, setUpdOf] = useState(null);   // NKS whose Pemutakhiran (30) list to view
@@ -115,20 +116,26 @@ export default function Samples() {
   const [uqp, setUqp] = useState({ tahun: yNow, tw: twNow });   // quarter for the page-level updating tools
   const [replaceRuta, setReplaceRuta] = useState(false);       // "Ganti": deactivate non-listed ruta on import
   const [updCount, setUpdCount] = useState({});                // nks -> # updating ruta for the selected quarter
+  const [updTodo, setUpdTodo] = useState({});                  // nks -> { keb, elig } still to fill in Pemutakhiran
 
   async function loadUpdCount() {
     // Page through all rows: a single select is capped (≈1000), which under-counts
     // once the quarter's total titik across every NKS passes that cap.
-    const c = {}; const size = 1000;
+    const c = {}; const todo = {}; const size = 1000;
     for (let from = 0; ; from += size) {
-      const { data, error } = await supabase.from('updating').select('nks')
+      const { data, error } = await supabase.from('updating').select('nks, status_keberadaan, is_eligible')
         .eq('tahun', uqp.tahun).eq('triwulan', uqp.tw).eq('active', true)
         .range(from, from + size - 1);
       if (error) break;
-      (data || []).forEach((x) => { c[x.nks] = (c[x.nks] || 0) + 1; });
+      (data || []).forEach((x) => {
+        c[x.nks] = (c[x.nks] || 0) + 1;
+        const t = (todo[x.nks] ||= { keb: 0, elig: 0 });
+        if (!x.status_keberadaan) t.keb += 1;                                                   // status keberadaan not set yet
+        else if (x.status_keberadaan === 'ditemukan' && x.is_eligible == null) t.elig += 1;     // found, eligibility not set yet
+      });
       if (!data || data.length < size) break;
     }
-    setUpdCount(c);
+    setUpdCount(c); setUpdTodo(todo);
   }
   useEffect(() => { loadUpdCount(); }, [uqp.tahun, uqp.tw]); // eslint-disable-line
 
@@ -158,13 +165,30 @@ export default function Samples() {
   const byRole = (r) => people.filter((p) => p.role === r && p.active);
   const normKec = (s) => String(s || '').trim().toUpperCase().replace(/[\s-]+/g, ' ');
   const kecOpts = useMemo(() => [...new Set((nks || []).map((n) => normKec(n.kecamatan)).filter(Boolean))].sort(), [nks]);
+  // Pemutakhiran progress of one NKS for the selected quarter.
+  const todoState = (code) => {
+    const t = updTodo[code];
+    if (!updCount[code] || !t) return 'none';
+    return t.keb || t.elig ? 'todo' : 'done';
+  };
+  const todoCounts = useMemo(() => {
+    const c = { todo: 0, keb: 0, elig: 0, done: 0, none: 0 };
+    (nks || []).forEach((n) => {
+      const st = todoState(n.nks); c[st] += 1;
+      if (updTodo[n.nks]?.keb) c.keb += 1;
+      if (updTodo[n.nks]?.elig) c.elig += 1;
+    });
+    return c;
+  }, [nks, updTodo, updCount]); // eslint-disable-line
   const list = useMemo(() => (nks || [])
+    .filter((n) => !fTodo
+      || (fTodo === 'keb' ? updTodo[n.nks]?.keb > 0 : fTodo === 'elig' ? updTodo[n.nks]?.elig > 0 : todoState(n.nks) === fTodo))
     .filter((n) => !fKec || normKec(n.kecamatan) === fKec)
     .filter((n) => !fKorlap || n.korlap_id === fKorlap)
     .filter((n) => !fPml || n.pml_id === fPml)
     .filter((n) => !fPpl || n.ppl_id === fPpl)
     .filter((n) => !q || `${n.nks} ${n.kecamatan} ${n.desa} ${name(n.korlap_id)} ${name(n.pml_id)} ${name(n.ppl_id)}`.toLowerCase().includes(q.toLowerCase())),
-    [nks, q, people, fKec, fKorlap, fPml, fPpl]); // eslint-disable-line
+    [nks, q, people, fKec, fKorlap, fPml, fPpl, fTodo, updTodo, updCount]); // eslint-disable-line
   const totalRuta = Object.values(rutaCount).reduce((a, b) => a + b, 0);
   const pg = usePaged(list);
 
@@ -360,8 +384,16 @@ export default function Samples() {
           <option value="">Semua PPL</option>
           {byRole('ppl').map((p) => <option key={p.id} value={p.id}>{p.full_name || p.username}</option>)}
         </select>
+        <select className="fsel" value={fTodo} onChange={(e) => setFTodo(e.target.value)} title={`Kelengkapan Pemutakhiran TW ${TRIWULAN[uqp.tw - 1]} ${uqp.tahun}`}>
+          <option value="">Semua kelengkapan</option>
+          <option value="todo">Perlu dilengkapi ({todoCounts.todo} NKS)</option>
+          <option value="keb">Belum status keberadaan ({todoCounts.keb} NKS)</option>
+          <option value="elig">Belum status eligible ({todoCounts.elig} NKS)</option>
+          <option value="done">Pemutakhiran lengkap ({todoCounts.done} NKS)</option>
+          <option value="none">Belum diimpor ({todoCounts.none} NKS)</option>
+        </select>
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari NKS, desa, PML, PPL…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        {(fKec || fKorlap || fPml || fPpl || q) && <button type="button" className="linkish reset-f" onClick={() => { setFKec(''); setFKorlap(''); setFPml(''); setFPpl(''); setQ(''); }}>Reset</button>}
+        {(fKec || fKorlap || fPml || fPpl || q || fTodo) && <button type="button" className="linkish reset-f" onClick={() => { setFKec(''); setFKorlap(''); setFPml(''); setFPpl(''); setQ(''); setFTodo(''); }}>Reset</button>}
         <a className="linkish" href="./templates/template-nks.xlsx" download><Icon name="download" size={16} /> Template NKS</a>
         <a className="linkish" href="./templates/template-ruta.xlsx" download><Icon name="download" size={16} /> Template Ruta</a>
       </div>
@@ -378,7 +410,20 @@ export default function Samples() {
               <tbody>
                 {pg.slice.map((n) => (
                   <tr key={n.nks}>
-                    <td className="mono">{n.nks}</td>
+                    <td>
+                      <span className="mono">{n.nks}</span>
+                      {(() => {
+                        const t = updTodo[n.nks];
+                        if (!t || !updCount[n.nks]) return null;
+                        if (!t.keb && !t.elig) return <div className="nks-todo"><span className="chip chip-ok">Pemutakhiran lengkap</span></div>;
+                        return (
+                          <div className="nks-todo">
+                            {t.keb > 0 && <button type="button" className="chip chip-warn" title={`${t.keb} sampel belum diisi status keberadaan`} onClick={() => setUpdOf(n)}>{t.keb} belum keberadaan</button>}
+                            {t.elig > 0 && <button type="button" className="chip chip-info" title={`${t.elig} sampel ditemukan belum diisi status eligible`} onClick={() => setUpdOf(n)}>{t.elig} belum eligible</button>}
+                          </div>
+                        );
+                      })()}
+                    </td>
                     <td>{n.kecamatan}</td>
                     <td>{n.desa}</td>
                     <td className="mono">{n.sls}{n.sub ? `/${n.sub}` : ''}</td>

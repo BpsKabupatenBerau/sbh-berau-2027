@@ -638,3 +638,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .usl-act .btn { padding: 6px 12px; min-height: 34px; font-size: 13.5px; }
 .usl-act > * + * { margin-left: 6px; }
 .lbl { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+
+/* Sampel: what is still to fill in Pemutakhiran, under each NKS */
+.nks-todo { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.nks-todo .chip { font-size: 11px; padding: 2px 8px; border: 0; white-space: nowrap; }
+.nks-todo button.chip { cursor: pointer; }
+.nks-todo button.chip:hover { filter: brightness(.95); }
