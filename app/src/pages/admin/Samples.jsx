@@ -587,8 +587,8 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
       no_urut: u.no_urut,
       nama_krt: u.nama_krt || '',
       alamat: u.alamat || null,
-      latitude: u.latitude,
-      longitude: u.longitude,
+      latitude: numOrNull(u.latitude),
+      longitude: numOrNull(u.longitude),
       active: u.active !== false,
       status_keberadaan: u.status_keberadaan || null,
       is_eligible: u.status_keberadaan === 'ditemukan' ? (u.is_eligible ?? null) : null,
@@ -678,8 +678,8 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
         no_urut: u.no_urut,
         nama_krt: (u.nama_terpilih || u.nama_krt || '').trim(),
         alamat: u.alamat || null,
-        latitude: u.latitude,
-        longitude: u.longitude,
+        latitude: numOrNull(u.latitude),
+        longitude: numOrNull(u.longitude),
         golongan: u.golongan || null,
         pendidikan_kk: u.pendidikan_kk || null,
         jumlah_ak: u.jumlah_ak || null,
@@ -780,7 +780,9 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                   <th style={{ minWidth: 162, whiteSpace: 'nowrap' }}>Status Keberadaan</th>
                   <th style={{ minWidth: 142, whiteSpace: 'nowrap' }}>Eligible?</th>
                   <th style={{ minWidth: 190, whiteSpace: 'nowrap' }}>Nama Terpilih</th>
-                  <th style={{ width: 54, textAlign: 'center' }}>Rute</th>
+                  <th style={{ minWidth: isAdmin && !picking ? 236 : 54, textAlign: isAdmin && !picking ? 'left' : 'center', whiteSpace: 'nowrap' }}>
+                    {isAdmin && !picking ? 'Lokasi (Lat, Long)' : 'Rute'}
+                  </th>
                   {picking && <th style={{ minWidth: 120 }}>Jenis</th>}
                 </tr>
               </thead>
@@ -844,7 +846,19 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                                    onChange={(e) => editRow(u.no_urut, { nama_terpilih: e.target.value })} />
                           ) : <b>{u.nama_terpilih || u.nama_krt || '—'}</b>}
                       </td>
-                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}><GoButton lat={u.latitude} lng={u.longitude} small /></td>
+                      <td style={{ verticalAlign: 'middle', textAlign: isAdmin && !picking ? 'left' : 'center' }}>
+                        {isAdmin && !picking && ditemukan ? (
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                            <input className="cellin" style={{ width: 88 }} placeholder="Lat" inputMode="decimal"
+                                   value={u.latitude ?? ''} onChange={(e) => editRow(u.no_urut, { latitude: e.target.value })} />
+                            <input className="cellin" style={{ width: 88 }} placeholder="Long" inputMode="decimal"
+                                   value={u.longitude ?? ''} onChange={(e) => editRow(u.no_urut, { longitude: e.target.value })} />
+                            <GoButton lat={numOrNull(u.latitude)} lng={numOrNull(u.longitude)} small />
+                          </div>
+                        ) : (
+                          <GoButton lat={numOrNull(u.latitude)} lng={numOrNull(u.longitude)} small />
+                        )}
+                      </td>
                       {picking && (
                         <td style={{ verticalAlign: 'middle' }}>
                           {on
