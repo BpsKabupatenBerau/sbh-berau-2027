@@ -558,11 +558,12 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
   const [rq, setRq] = useState('');
   const [ubusy, setUbusy] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [locOpen, setLocOpen] = useState(null);   // no_urut whose lat/long editor is open
   const [selectedSamples, setSelectedSamples] = useState({});   // no_urut -> { jenis }
   const [add, setAdd] = useState({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' });
 
   async function load() {
-    setUpdRows(null); setPicking(false); setDirtyMap({});
+    setUpdRows(null); setPicking(false); setDirtyMap({}); setLocOpen(null);
     const { data, error } = await supabase.from('updating')
       .select('no_urut, no_urut_keluarga, no_urut_rt, nama_krt, nama_terpilih, alamat, latitude, longitude, active, status_keberadaan, is_eligible, hasil_identifikasi, golongan, jumlah_ak, pendidikan_kk, kode_sls, nama_sls')
       .eq('tahun', uq.tahun).eq('triwulan', uq.tw).eq('nks', nks.nks).order('no_urut');
@@ -780,9 +781,7 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                   <th style={{ minWidth: 162, whiteSpace: 'nowrap' }}>Status Keberadaan</th>
                   <th style={{ minWidth: 142, whiteSpace: 'nowrap' }}>Eligible?</th>
                   <th style={{ minWidth: 190, whiteSpace: 'nowrap' }}>Nama Terpilih</th>
-                  <th style={{ minWidth: isAdmin && !picking ? 236 : 54, textAlign: isAdmin && !picking ? 'left' : 'center', whiteSpace: 'nowrap' }}>
-                    {isAdmin && !picking ? 'Lokasi (Lat, Long)' : 'Rute'}
-                  </th>
+                  <th style={{ width: isAdmin && !picking ? 90 : 54, textAlign: 'center', whiteSpace: 'nowrap' }}>Rute</th>
                   {picking && <th style={{ minWidth: 120 }}>Jenis</th>}
                 </tr>
               </thead>
@@ -791,7 +790,8 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                   const on = !!selectedSamples[u.no_urut];
                   const ditemukan = u.status_keberadaan === 'ditemukan';
                   const eligible = ditemukan && u.is_eligible === true;
-                  return (
+                  const openLoc = locOpen === u.no_urut && isAdmin && !picking && ditemukan;
+                  const rowsOut = [
                     <tr key={u.no_urut}>
                       {picking && (
                         <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
@@ -846,18 +846,17 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                                    onChange={(e) => editRow(u.no_urut, { nama_terpilih: e.target.value })} />
                           ) : <b>{u.nama_terpilih || u.nama_krt || '—'}</b>}
                       </td>
-                      <td style={{ verticalAlign: 'middle', textAlign: isAdmin && !picking ? 'left' : 'center' }}>
-                        {isAdmin && !picking && ditemukan ? (
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                            <input className="cellin" style={{ width: 88 }} placeholder="Lat" inputMode="decimal"
-                                   value={u.latitude ?? ''} onChange={(e) => editRow(u.no_urut, { latitude: e.target.value })} />
-                            <input className="cellin" style={{ width: 88 }} placeholder="Long" inputMode="decimal"
-                                   value={u.longitude ?? ''} onChange={(e) => editRow(u.no_urut, { longitude: e.target.value })} />
-                            <GoButton lat={numOrNull(u.latitude)} lng={numOrNull(u.longitude)} small />
-                          </div>
-                        ) : (
+                      <td style={{ verticalAlign: 'middle', textAlign: 'center' }}>
+                        <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                           <GoButton lat={numOrNull(u.latitude)} lng={numOrNull(u.longitude)} small />
-                        )}
+                          {isAdmin && !picking && ditemukan && (
+                            <button type="button" className="icon-btn" title={openLoc ? 'Tutup edit lokasi' : 'Edit lokasi (Lat/Long)'}
+                                    aria-label="Edit lokasi"
+                                    onClick={() => setLocOpen(openLoc ? null : u.no_urut)}>
+                              <Icon name="edit" size={16} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                       {picking && (
                         <td style={{ verticalAlign: 'middle' }}>
@@ -866,8 +865,28 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                             : <span className="chip chip-info">Pengganti</span>}
                         </td>
                       )}
-                    </tr>
-                  );
+                    </tr>,
+                  ];
+                  if (openLoc) {
+                    rowsOut.push(
+                      <tr key={`${u.no_urut}-loc`} style={{ background: 'var(--bg-soft, #f6f8fb)' }}>
+                        <td colSpan={6} style={{ padding: '10px 12px' }}>
+                          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                              <Icon name="map" size={14} /> <b>Lokasi No. {u.no_urut}</b>:
+                            </span>
+                            <input className="cellin" style={{ width: 140 }} placeholder="Latitude" inputMode="decimal"
+                                   value={u.latitude ?? ''} onChange={(e) => editRow(u.no_urut, { latitude: e.target.value })} />
+                            <input className="cellin" style={{ width: 140 }} placeholder="Longitude" inputMode="decimal"
+                                   value={u.longitude ?? ''} onChange={(e) => editRow(u.no_urut, { longitude: e.target.value })} />
+                            <GoButton lat={numOrNull(u.latitude)} lng={numOrNull(u.longitude)} small />
+                            <button type="button" className="linkish" style={{ marginLeft: 'auto', fontSize: 12 }} onClick={() => setLocOpen(null)}>Tutup</button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return rowsOut;
                 })}
               </tbody>
             </table>
