@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { useAuth } from '../../lib/auth';
 import { putRaw, removeFiles, signedUrl } from '../../lib/uploads';
 import { fmtDateTime, ymNow, triwulanOf, TRIWULAN } from '../../lib/period';
@@ -48,9 +49,9 @@ export default function RekapBL() {
   async function load() {
     setRows(null);
     const [r, n, b] = await Promise.all([
-      ruta ? { data: ruta } : supabase.from('ruta').select('id, nks, no_urut, nama_krt, active').order('nks').order('no_urut').limit(5000),
+      ruta ? { data: ruta } : fetchAll(() => supabase.from('ruta').select('id, nks, no_urut, nama_krt, active').order('nks').order('no_urut').order('id')),
       nks.length ? { data: nks } : supabase.from('nks').select('nks, desa, kecamatan, pml_id').order('nks'),
-      supabase.from('rekap_bl').select('*').eq('tahun', per.tahun).eq('triwulan', per.tw).limit(5000),
+      fetchAll(() => supabase.from('rekap_bl').select('*').eq('tahun', per.tahun).eq('triwulan', per.tw).order('id')),
     ]);
     if (b.error) toast(errMsg(b.error), 'err');
     setRuta(r.data || []); setNks(n.data || []); setRows(b.data || []);

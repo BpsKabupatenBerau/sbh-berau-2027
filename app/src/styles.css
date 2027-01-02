@@ -644,3 +644,21 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .nks-todo .chip { font-size: 11px; padding: 2px 8px; border: 0; white-space: nowrap; }
 .nks-todo button.chip { cursor: pointer; }
 .nks-todo button.chip:hover { filter: brightness(.95); }
+
+/* Pemutakhiran: possible duplicate households */
+.dup-panel { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 0 0 14px; background: #fff; }
+.dup-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.dup-head .linkish { margin-left: auto; }
+.dup-pair { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.dup-pair.pasti { border-left: 3px solid var(--err); padding-left: 10px; }
+.dup-pair.cek { border-left: 3px solid var(--warn, #e0a31a); padding-left: 10px; }
+.dup-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.dup-top small { color: var(--ink-2); }
+.dup-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 640px) { .dup-sides { grid-template-columns: 1fr; } }
+.dup-side { background: var(--brand-ll); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; font-size: 14px; }
+.dup-side small { display: block; font-size: 11px; }
+.dup-no { font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.dup-meta { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; }
+.dup-side .btn { justify-self: start; padding: 6px 12px; min-height: 34px; font-size: 13.5px; }
+.dup-not { margin-top: 8px; display: inline-block; font-size: 13px; }

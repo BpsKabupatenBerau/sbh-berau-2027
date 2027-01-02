@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
 import { useAuth } from '../../lib/auth';
 import { readTable, pick, cell, padCode, hasAny } from '../../lib/excel';
+import { fetchAll } from '../../lib/fetchAll';
+import { findDuplicates, duplicateCounts, loadNotDup, saveNotDup, pairKey } from '../../lib/dupes';
 import { TRIWULAN } from '../../lib/period';
 import { Page, Card, Button, Icon, Loading, Empty, Modal, GoButton, useToast, usePaged, Pager } from '../../components/ui';
 import RekapPergantian from './RekapPergantian';
@@ -20,6 +22,7 @@ const A = {
   no_urut: ['nourut', 'nourutsampel', 'nus', 'noruta', 'nomorurut', 'nosampel', 'nourutruta', 'nourutkeluarga'],
   no_urut_keluarga: ['nourutkeluarga', 'nokeluarga'],
   no_urut_rt: ['nourutrt', 'nort', 'nourutrumahtangga'],
+  no_urut_bangunan: ['nourutbangunan', 'nobangunan', 'nourutbgn', 'nobgn', 'nomorbangunan', 'nomorurutbangunan', 'nub'],
   nama_krt: ['namakrt', 'krt', 'namakepalarumahtangga', 'nama', 'namakeluarga', 'kepalakeluarga'],
   alamat: ['alamat'],
   lat: ['latitude', 'lat', 'lintang'],
@@ -55,6 +58,7 @@ function parseUpdatingRow(r) {
     no_urut: padCode(no, 3),
     no_urut_keluarga: cell(pick(r, A.no_urut_keluarga)) || null,
     no_urut_rt: cell(pick(r, A.no_urut_rt)) || null,
+    no_urut_bangunan: bangunanOrNull(pick(r, A.no_urut_bangunan)),
     nama_krt: namaKrt,
     alamat: cell(pick(r, A.alamat)) || null,
     latitude: numOrNull(pick(r, A.lat)),
@@ -69,6 +73,19 @@ function parseUpdatingRow(r) {
   };
 }
 const EMPTY_NKS = { nks: '', kode_kec: '', kecamatan: '', kode_desa: '', desa: '', sls: '', sub: '', korlap_id: '', pml_id: '', ppl_id: '' };
+
+/** All active Pendataan rows (nks only), paged past Supabase's 1000-row cap. */
+async function loadActiveRuta() {
+  const { data } = await fetchAll(() => supabase.from('ruta').select('id, nks').eq('active', true).order('id'));
+  return data;
+}
+
+/** No urut bangunan: keep as text, pad pure numbers to 3 digits (7 → 007); empty → null. */
+const bangunanOrNull = (v) => {
+  const t = cell(v).trim();
+  if (!t) return null;
+  return /^\d{1,3}$/.test(t) ? t.padStart(3, '0') : t;
+};
 
 /** Parse a decimal coordinate; accepts comma decimals; empty/garbage -> null. */
 const numOrNull = (v) => {
@@ -117,17 +134,21 @@ export default function Samples() {
   const [replaceRuta, setReplaceRuta] = useState(false);       // "Ganti": deactivate non-listed ruta on import
   const [updCount, setUpdCount] = useState({});                // nks -> # updating ruta for the selected quarter
   const [updTodo, setUpdTodo] = useState({});                  // nks -> { keb, elig } still to fill in Pemutakhiran
+  const [updDup, setUpdDup] = useState({});                    // nks -> # possible duplicate pairs (same NKS)
+  const [openDup, setOpenDup] = useState(false);               // open the Pemutakhiran editor straight on "Cek duplikat"
 
   async function loadUpdCount() {
     // Page through all rows: a single select is capped (≈1000), which under-counts
     // once the quarter's total titik across every NKS passes that cap.
-    const c = {}; const todo = {}; const size = 1000;
+    const c = {}; const todo = {}; const all = []; const size = 1000;
     for (let from = 0; ; from += size) {
-      const { data, error } = await supabase.from('updating').select('nks, status_keberadaan, is_eligible')
+      const { data, error } = await supabase.from('updating')
+        .select('nks, no_urut, status_keberadaan, is_eligible, nama_krt, nama_terpilih, alamat, latitude, longitude, hasil_identifikasi')
         .eq('tahun', uqp.tahun).eq('triwulan', uqp.tw).eq('active', true)
         .range(from, from + size - 1);
       if (error) break;
       (data || []).forEach((x) => {
+        all.push(x);
         c[x.nks] = (c[x.nks] || 0) + 1;
         const t = (todo[x.nks] ||= { keb: 0, elig: 0 });
         if (!x.status_keberadaan) t.keb += 1;                                                   // status keberadaan not set yet
@@ -136,6 +157,7 @@ export default function Samples() {
       if (!data || data.length < size) break;
     }
     setUpdCount(c); setUpdTodo(todo);
+    setUpdDup(duplicateCounts(all, (code) => loadNotDup(uqp.tahun, uqp.tw, code)));
   }
   useEffect(() => { loadUpdCount(); }, [uqp.tahun, uqp.tw]); // eslint-disable-line
 
@@ -149,14 +171,14 @@ export default function Samples() {
   }
 
   async function load() {
-    const [{ data: n, error }, { data: r }, { data: p }] = await Promise.all([
+    const [{ data: n, error }, r, { data: p }] = await Promise.all([
       supabase.from('nks').select('*').order('nks'),
-      supabase.from('ruta').select('nks, active'),
+      loadActiveRuta(),
       supabase.from('profiles').select('id, full_name, username, role, active').order('full_name'),
     ]);
     if (error) { toast(errMsg(error), 'err'); setNks([]); return; }
     const c = {};
-    (r || []).forEach((x) => { if (x.active) c[x.nks] = (c[x.nks] || 0) + 1; });
+    r.forEach((x) => { c[x.nks] = (c[x.nks] || 0) + 1; });
     setNks(n); setRutaCount(c); setPeople(p || []);
   }
   useEffect(() => { load(); }, []); // eslint-disable-line
@@ -172,23 +194,25 @@ export default function Samples() {
     return t.keb || t.elig ? 'todo' : 'done';
   };
   const todoCounts = useMemo(() => {
-    const c = { todo: 0, keb: 0, elig: 0, done: 0, none: 0 };
+    const c = { todo: 0, keb: 0, elig: 0, done: 0, none: 0, dup: 0 };
     (nks || []).forEach((n) => {
       const st = todoState(n.nks); c[st] += 1;
       if (updTodo[n.nks]?.keb) c.keb += 1;
       if (updTodo[n.nks]?.elig) c.elig += 1;
+      if (updDup[n.nks]) c.dup += 1;
     });
     return c;
-  }, [nks, updTodo, updCount]); // eslint-disable-line
+  }, [nks, updTodo, updCount, updDup]); // eslint-disable-line
   const list = useMemo(() => (nks || [])
     .filter((n) => !fTodo
-      || (fTodo === 'keb' ? updTodo[n.nks]?.keb > 0 : fTodo === 'elig' ? updTodo[n.nks]?.elig > 0 : todoState(n.nks) === fTodo))
+      || (fTodo === 'keb' ? updTodo[n.nks]?.keb > 0 : fTodo === 'elig' ? updTodo[n.nks]?.elig > 0
+        : fTodo === 'dup' ? updDup[n.nks] > 0 : todoState(n.nks) === fTodo))
     .filter((n) => !fKec || normKec(n.kecamatan) === fKec)
     .filter((n) => !fKorlap || n.korlap_id === fKorlap)
     .filter((n) => !fPml || n.pml_id === fPml)
     .filter((n) => !fPpl || n.ppl_id === fPpl)
     .filter((n) => !q || `${n.nks} ${n.kecamatan} ${n.desa} ${name(n.korlap_id)} ${name(n.pml_id)} ${name(n.ppl_id)}`.toLowerCase().includes(q.toLowerCase())),
-    [nks, q, people, fKec, fKorlap, fPml, fPpl, fTodo, updTodo, updCount]); // eslint-disable-line
+    [nks, q, people, fKec, fKorlap, fPml, fPpl, fTodo, updTodo, updCount, updDup]); // eslint-disable-line
   const totalRuta = Object.values(rutaCount).reduce((a, b) => a + b, 0);
   const pg = usePaged(list);
 
@@ -389,6 +413,7 @@ export default function Samples() {
           <option value="todo">Perlu dilengkapi ({todoCounts.todo} NKS)</option>
           <option value="keb">Belum status keberadaan ({todoCounts.keb} NKS)</option>
           <option value="elig">Belum status eligible ({todoCounts.elig} NKS)</option>
+          <option value="dup">Kemungkinan duplikat ({todoCounts.dup} NKS)</option>
           <option value="done">Pemutakhiran lengkap ({todoCounts.done} NKS)</option>
           <option value="none">Belum diimpor ({todoCounts.none} NKS)</option>
         </select>
@@ -415,11 +440,13 @@ export default function Samples() {
                       {(() => {
                         const t = updTodo[n.nks];
                         if (!t || !updCount[n.nks]) return null;
-                        if (!t.keb && !t.elig) return <div className="nks-todo"><span className="chip chip-ok">Pemutakhiran lengkap</span></div>;
+                        const d = updDup[n.nks] || 0;
                         return (
                           <div className="nks-todo">
                             {t.keb > 0 && <button type="button" className="chip chip-warn" title={`${t.keb} sampel belum diisi status keberadaan`} onClick={() => setUpdOf(n)}>{t.keb} belum keberadaan</button>}
                             {t.elig > 0 && <button type="button" className="chip chip-info" title={`${t.elig} sampel ditemukan belum diisi status eligible`} onClick={() => setUpdOf(n)}>{t.elig} belum eligible</button>}
+                            {d > 0 && <button type="button" className="chip chip-err" title={`${d} pasang sampel kemungkinan orang yang sama (nama prelist / terpilih)`} onClick={() => { setOpenDup(true); setUpdOf(n); }}>{d} kemungkinan duplikat</button>}
+                            {!t.keb && !t.elig && !d && <span className="chip chip-ok">Pemutakhiran lengkap</span>}
                           </div>
                         );
                       })()}
@@ -471,7 +498,8 @@ export default function Samples() {
       </Modal>
 
       {rutaOf && <RutaEditor nks={rutaOf} onClose={() => { setRutaOf(null); load(); }} />}
-      {updOf && <PemutakhiranEditor nks={updOf} tahun={uqp.tahun} tw={uqp.tw} isAdmin={isAdmin} onClose={() => { setUpdOf(null); load(); loadUpdCount(); }} />}
+      {updOf && <PemutakhiranEditor nks={updOf} tahun={uqp.tahun} tw={uqp.tw} isAdmin={isAdmin} openDup={openDup}
+                                    onClose={() => { setUpdOf(null); setOpenDup(false); load(); loadUpdCount(); }} />}
 
       {/* import preview */}
       <Modal open={!!imp} wide title={`Impor ${imp?.type === 'nks' ? 'NKS' : 'Pendataan'} — ${imp?.file || ''}`} onClose={() => !busy && setImp(null)}
@@ -595,7 +623,7 @@ function RutaEditor({ nks, onClose }) {
 // Pemutakhiran editor: the sampling frame for one NKS + quarter (Admin only writes).
 // Step-by-step: Status Keberadaan -> (if Ditemukan) Eligible -> (if Eligible) Nama Terpilih.
 // Then select 10 Utama + rest Pengganti to Pendataan.
-function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
+function PemutakhiranEditor({ nks, tahun, tw, isAdmin, openDup, onClose }) {
   const toast = useToast();
   const [uq, setUq] = useState({ tahun, tw });
   const [updRows, setUpdRows] = useState(null);
@@ -605,17 +633,54 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
   const [picking, setPicking] = useState(false);
   const [locOpen, setLocOpen] = useState(null);   // no_urut whose lat/long editor is open
   const [selectedSamples, setSelectedSamples] = useState({});   // no_urut -> { jenis }
-  const [add, setAdd] = useState({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' });
+  const EMPTY_ADD = { no_urut: '', no_urut_bangunan: '', nama_krt: '', alamat: '', lat: '', lng: '' };
+  const [add, setAdd] = useState(EMPTY_ADD);
+  const [dupOpen, setDupOpen] = useState(!!openDup);      // "Cek duplikat" panel
+  const [notDup, setNotDup] = useState(() => loadNotDup(tahun, tw, nks.nks));
+  const [dupRuta, setDupRuta] = useState({});              // no_urut -> 'Utama' | 'Pengganti' (already a sample in Pendataan)
 
   async function load() {
     setUpdRows(null); setPicking(false); setDirtyMap({}); setLocOpen(null);
     const { data, error } = await supabase.from('updating')
-      .select('no_urut, no_urut_keluarga, no_urut_rt, nama_krt, nama_terpilih, alamat, latitude, longitude, active, status_keberadaan, is_eligible, hasil_identifikasi, golongan, jumlah_ak, pendidikan_kk, kode_sls, nama_sls')
+      .select('no_urut, no_urut_keluarga, no_urut_rt, no_urut_bangunan, nama_krt, nama_terpilih, alamat, latitude, longitude, active, status_keberadaan, is_eligible, hasil_identifikasi, golongan, jumlah_ak, pendidikan_kk, kode_sls, nama_sls')
       .eq('tahun', uq.tahun).eq('triwulan', uq.tw).eq('nks', nks.nks).order('no_urut');
     if (error) toast(errMsg(error), 'err');
     setUpdRows(data || []);
   }
-  useEffect(() => { load(); }, [uq.tahun, uq.tw]); // eslint-disable-line
+  useEffect(() => { load(); setNotDup(loadNotDup(uq.tahun, uq.tw, nks.nks)); }, [uq.tahun, uq.tw]); // eslint-disable-line
+
+  // ---- possible duplicates: same household under two numbers (nama prelist & nama terpilih) ----
+  const dupPairs = useMemo(() => findDuplicates(updRows || [], notDup), [updRows, notDup]);
+  useEffect(() => {
+    if (!dupOpen) return;
+    supabase.from('ruta').select('no_urut, jenis_sampel').eq('nks', nks.nks).then(({ data }) => {
+      const m = {}; (data || []).forEach((r) => { if (r.jenis_sampel) m[r.no_urut] = r.jenis_sampel === 'utama' ? 'Utama' : 'Pengganti'; });
+      setDupRuta(m);
+    });
+  }, [dupOpen, nks.nks]);
+  async function markDup(r, keep) {
+    const asSample = dupRuta[r.no_urut];
+    const msg = `Tandai No. ${r.no_urut} sebagai DUPLIKAT dari No. ${keep.no_urut}?\n\nNo. ${r.no_urut} menjadi "Ditemukan · Tidak eligible" (Duplikat dari No. ${keep.no_urut}) dan tidak bisa dipilih sebagai sampel.`
+      + (asSample ? `\n\nPerhatian: No. ${r.no_urut} sudah menjadi sampel ${asSample} di Pendataan — ganti atau nonaktifkan di kolom Pendataan.` : '');
+    if (!window.confirm(msg)) return;
+    const patch = { status_keberadaan: 'ditemukan', is_eligible: false, nama_terpilih: null, hasil_identifikasi: `Duplikat dari No. ${keep.no_urut}` };
+    setUbusy(true);
+    const { error } = await supabase.from('updating').update(patch)
+      .eq('tahun', uq.tahun).eq('triwulan', uq.tw).eq('nks', nks.nks).eq('no_urut', r.no_urut);
+    setUbusy(false);
+    if (error) return toast(errMsg(error), 'err');
+    setUpdRows((rs) => rs.map((x) => (x.no_urut === r.no_urut ? { ...x, ...patch } : x)));
+    setDirtyMap((d) => { const n = { ...d }; delete n[r.no_urut]; return n; });
+    toast(`No. ${r.no_urut} ditandai duplikat dari No. ${keep.no_urut}`, 'ok');
+  }
+  function markNotDup(p) {
+    const next = new Set(notDup); next.add(pairKey(p.a.no_urut, p.b.no_urut));
+    saveNotDup(uq.tahun, uq.tw, nks.nks, next); setNotDup(next);
+  }
+  const statusLabel = (u) => (u.status_keberadaan === 'ditemukan'
+    ? (u.is_eligible === true ? <span className="chip chip-ok">Eligible</span> : u.is_eligible === false ? <span className="chip chip-err">Tidak eligible</span> : <span className="chip chip-info">Ditemukan</span>)
+    : u.status_keberadaan === 'tidak_ditemukan' ? <span className="chip chip-warn">Tidak ditemukan</span>
+      : u.status_keberadaan === 'non_respon' ? <span className="chip chip-warn">Non respon</span> : <span className="chip chip-idle">Belum diisi</span>);
 
   function editRow(no_urut, patch) {
     setUpdRows((rs) => rs.map((r) => (r.no_urut === no_urut ? { ...r, ...patch } : r)));
@@ -631,6 +696,7 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
       triwulan: uq.tw,
       nks: nks.nks,
       no_urut: u.no_urut,
+      no_urut_bangunan: bangunanOrNull(u.no_urut_bangunan),
       nama_krt: u.nama_krt || '',
       alamat: u.alamat || null,
       latitude: numOrNull(u.latitude),
@@ -670,10 +736,22 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
   async function create() {
     const no = padCode(add.no_urut, 3);
     if (!/^\d{3}$/.test(no)) return toast('No urut 3 digit', 'err');
-    const { error } = await supabase.from('ruta').insert({ nks: nks.nks, no_urut: no, nama_krt: add.nama_krt.trim(), alamat: add.alamat.trim() || null, latitude: numOrNull(add.lat), longitude: numOrNull(add.lng) });
-    if (error) return toast(/duplicate/i.test(error.message) ? 'No urut sudah ada (lihat di Pendataan)' : errMsg(error), 'err');
-    setAdd({ no_urut: '', nama_krt: '', alamat: '', lat: '', lng: '' });
-    toast('Ruta ditambahkan ke Pendataan', 'ok');
+    if (!add.nama_krt.trim()) return toast('Nama KRT wajib diisi', 'err');
+    if ((updRows || []).some((r) => r.no_urut === no)) return toast(`No urut ${no} sudah ada di Pemutakhiran TW ${TRIWULAN[uq.tw - 1]} ${uq.tahun}`, 'err');
+    if (Object.keys(dirtyMap).length) return toast('Simpan perubahan pemutakhiran dulu sebelum menambah ruta.', 'err');
+    const row = {
+      tahun: uq.tahun, triwulan: uq.tw, nks: nks.nks, no_urut: no,
+      no_urut_bangunan: bangunanOrNull(add.no_urut_bangunan),
+      nama_krt: add.nama_krt.trim(), alamat: add.alamat.trim() || null,
+      latitude: numOrNull(add.lat), longitude: numOrNull(add.lng), active: true,
+    };
+    setUbusy(true);
+    const { error } = await supabase.from('updating').insert(row);
+    setUbusy(false);
+    if (error) return toast(/duplicate/i.test(error.message) ? `No urut ${no} sudah ada di Pemutakhiran` : errMsg(error), 'err');
+    setAdd(EMPTY_ADD);
+    toast(`No. ${no} ditambahkan ke Pemutakhiran — isi status keberadaan & eligible`, 'ok');
+    load();
   }
 
   const eligibleRows = (updRows || []).filter((u) => u.status_keberadaan === 'ditemukan' && u.is_eligible === true);
@@ -731,6 +809,7 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
         jumlah_ak: u.jumlah_ak || null,
         no_urut_keluarga: u.no_urut_keluarga || null,
         no_urut_rt: u.no_urut_rt || null,
+        no_urut_bangunan: bangunanOrNull(u.no_urut_bangunan),
         no_urut_pemutakhiran: u.no_urut,
         jenis_sampel: jenis,
         active: jenis === 'utama',
@@ -747,7 +826,7 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
   const dirtyCount = Object.keys(dirtyMap).length;
   const active = (updRows || []).filter((r) => r.active).length;
   const baseList = picking ? eligibleRows : (updRows || []);
-  const filtered = baseList.filter((r) => !rq || `${r.no_urut} ${r.nama_krt} ${r.nama_terpilih || ''} ${r.alamat || ''} ${r.hasil_identifikasi || ''}`.toLowerCase().includes(rq.toLowerCase()));
+  const filtered = baseList.filter((r) => !rq || `${r.no_urut} ${r.no_urut_bangunan || ''} ${r.nama_krt} ${r.nama_terpilih || ''} ${r.alamat || ''} ${r.hasil_identifikasi || ''}`.toLowerCase().includes(rq.toLowerCase()));
 
   return (
     <Modal open wide title={`Pemutakhiran · NKS ${nks.nks} ${nks.desa || ''}`} onClose={onClose} footer={<Button onClick={onClose}>Selesai</Button>}>
@@ -776,19 +855,25 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
 
       {isAdmin && (
         <>
-          <form className="addbar" style={{ display: 'grid', gridTemplateColumns: '95px 1.3fr 1.2fr 95px 95px auto', gap: 8, alignItems: 'center' }} onSubmit={(e) => { e.preventDefault(); create(); }}>
+          <form className="addbar" style={{ display: 'grid', gridTemplateColumns: '90px 90px 1.3fr 1.2fr 95px 95px auto', gap: 8, alignItems: 'center' }} onSubmit={(e) => { e.preventDefault(); create(); }}>
             <input placeholder="No urut" inputMode="numeric" maxLength={3} value={add.no_urut} onChange={(e) => setAdd((a) => ({ ...a, no_urut: e.target.value }))} />
+            <input placeholder="No bangunan" inputMode="numeric" maxLength={6} value={add.no_urut_bangunan} onChange={(e) => setAdd((a) => ({ ...a, no_urut_bangunan: e.target.value }))} />
             <input placeholder="Nama KRT" value={add.nama_krt} onChange={(e) => setAdd((a) => ({ ...a, nama_krt: e.target.value }))} />
             <input placeholder="Alamat (opsional)" value={add.alamat} onChange={(e) => setAdd((a) => ({ ...a, alamat: e.target.value }))} />
             <input placeholder="Lat" inputMode="decimal" value={add.lat} onChange={(e) => setAdd((a) => ({ ...a, lat: e.target.value }))} />
             <input placeholder="Long" inputMode="decimal" value={add.lng} onChange={(e) => setAdd((a) => ({ ...a, lng: e.target.value }))} />
-            <Button icon="plus">Tambah</Button>
+            <Button icon="plus" busy={ubusy}>Tambah ke Pemutakhiran</Button>
           </form>
 
           <div className="toolbar" style={{ margin: '0 0 12px', flexWrap: 'wrap' }}>
             <Button variant="ghost" icon="check" disabled={!eligibleRows.length} onClick={picking ? () => setPicking(false) : enterPick}>
               {picking ? 'Tutup pemilihan' : `Pilih sampel dari Eligible (${eligibleRows.length})`}
             </Button>
+            {!picking && (
+              <Button variant={dupPairs.length ? 'danger-ghost' : 'ghost'} icon="users" disabled={!updRows?.length} onClick={() => setDupOpen((o) => !o)}>
+                {dupOpen ? 'Tutup cek duplikat' : `Cek duplikat (${dupPairs.length})`}
+              </Button>
+            )}
             {picking && (
               <>
                 <Button variant="ghost" icon="layers" onClick={autoPick10}>
@@ -809,6 +894,37 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
         </>
       )}
 
+      {dupOpen && !picking && updRows && (
+        <div className="dup-panel">
+          <div className="dup-head">
+            <b>Kemungkinan duplikat</b>
+            <span className="muted">dalam NKS {nks.nks} · nama prelist &amp; nama terpilih dibandingkan silang, dibantu lokasi &amp; alamat</span>
+            <button type="button" className="linkish" onClick={() => setDupOpen(false)}>Tutup</button>
+          </div>
+          {!dupPairs.length ? <p className="hint" style={{ justifyContent: 'flex-start', margin: '6px 0 0' }}>Tidak ada kemungkinan duplikat di NKS ini.</p> : dupPairs.map((p) => (
+            <div key={pairKey(p.a.no_urut, p.b.no_urut)} className={`dup-pair ${p.level}`}>
+              <div className="dup-top">
+                <span className={`chip ${p.level === 'pasti' ? 'chip-err' : 'chip-warn'}`}>{p.level === 'pasti' ? 'Hampir pasti sama' : 'Perlu dicek'}</span>
+                <small>{p.reasons.join(' · ')}</small>
+              </div>
+              <div className="dup-sides">
+                {[[p.a, p.b], [p.b, p.a]].map(([r, other]) => (
+                  <div key={r.no_urut} className="dup-side">
+                    <div className="dup-no">No. {r.no_urut}{r.no_urut_bangunan && <small className="muted" style={{ fontWeight: 400 }}>· Bangunan {r.no_urut_bangunan}</small>} {dupRuta[r.no_urut] && <span className="chip chip-info">Sampel {dupRuta[r.no_urut]}</span>}</div>
+                    <div><small className="muted">Nama prelist</small>{r.nama_krt || '—'}</div>
+                    <div><small className="muted">Nama terpilih</small>{r.nama_terpilih || '—'}</div>
+                    <div><small className="muted">Alamat</small>{r.alamat || '—'}</div>
+                    <div className="dup-meta">{statusLabel(r)}<GoButton lat={numOrNull(r.latitude)} lng={numOrNull(r.longitude)} small /></div>
+                    {isAdmin && <Button variant="danger-ghost" busy={ubusy} onClick={() => markDup(r, other)}>No. {r.no_urut} duplikat</Button>}
+                  </div>
+                ))}
+              </div>
+              {isAdmin && <button type="button" className="linkish dup-not" onClick={() => markNotDup(p)}>Bukan duplikat — orang berbeda</button>}
+            </div>
+          ))}
+        </div>
+      )}
+
       {updRows == null ? <Loading /> : !updRows.length ? (
         <Empty icon="inbox" title="Belum ada data Pemutakhiran">Impor sampling frame untuk Triwulan {TRIWULAN[uq.tw - 1]} {uq.tahun} di atas.</Empty>
       ) : (
@@ -822,6 +938,7 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                 <tr>
                   {picking && <th style={{ width: 64, textAlign: 'center' }}>Utama</th>}
                   <th style={{ width: 52 }}>No</th>
+                  <th style={{ width: 84, whiteSpace: 'nowrap' }} title="No urut bangunan">Bangunan</th>
                   <th style={{ minWidth: 210 }}>Nama Prelist</th>
                   <th style={{ minWidth: 162, whiteSpace: 'nowrap' }}>Status Keberadaan</th>
                   <th style={{ minWidth: 142, whiteSpace: 'nowrap' }}>Eligible?</th>
@@ -844,6 +961,14 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                         </td>
                       )}
                       <td className="mono">{u.no_urut}</td>
+                      <td className="mono" style={{ verticalAlign: 'middle' }}>
+                        {isAdmin && !picking ? (
+                          <input className="cellin mono" style={{ width: 66 }} inputMode="numeric" maxLength={6} placeholder="—"
+                                 value={u.no_urut_bangunan ?? ''}
+                                 onChange={(e) => editRow(u.no_urut, { no_urut_bangunan: e.target.value })}
+                                 onBlur={(e) => { const v = bangunanOrNull(e.target.value); if ((v ?? '') !== e.target.value) editRow(u.no_urut, { no_urut_bangunan: v }); }} />
+                        ) : (u.no_urut_bangunan || <span className="muted">—</span>)}
+                      </td>
                       <td>
                         <b>{u.nama_krt || '—'}</b>
                         {u.alamat && <small className="block muted">{u.alamat}</small>}
@@ -915,7 +1040,7 @@ function PemutakhiranEditor({ nks, tahun, tw, isAdmin, onClose }) {
                   if (openLoc) {
                     rowsOut.push(
                       <tr key={`${u.no_urut}-loc`} style={{ background: 'var(--bg-soft, #f6f8fb)' }}>
-                        <td colSpan={6} style={{ padding: '10px 12px' }}>
+                        <td colSpan={7} style={{ padding: '10px 12px' }}>
                           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                             <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
                               <Icon name="map" size={14} /> <b>Lokasi No. {u.no_urut}</b>:

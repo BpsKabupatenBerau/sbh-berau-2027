@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, errMsg } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { useAuth } from '../../lib/auth';
 import { readTableFind, cell, padCode } from '../../lib/excel';
 import { fmtDate, fmtDateTime } from '../../lib/period';
@@ -60,7 +61,7 @@ export default function Fasih() {
     loadImports();
     Promise.all([
       supabase.from('nks').select('nks, desa, kecamatan, ppl_id, pml_id').order('nks'),
-      supabase.from('ruta').select('nks, active').limit(10000),
+      fetchAll(() => supabase.from('ruta').select('id, nks, active').order('id')),
       supabase.from('profiles').select('id, full_name'),
     ]).then(([n, r, p]) => {
       const cnt = {}; (r.data || []).filter((x) => x.active !== false).forEach((x) => { cnt[x.nks] = (cnt[x.nks] || 0) + 1; });

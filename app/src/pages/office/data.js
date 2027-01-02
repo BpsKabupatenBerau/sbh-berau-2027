@@ -1,10 +1,11 @@
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 
 /** NKS, active ruta, and people — loaded once per office page. */
 export async function loadSample() {
   const [n, r, p] = await Promise.all([
     supabase.from('nks').select('nks, desa, kecamatan, ppl_id, pml_id').order('nks'),
-    supabase.from('ruta').select('id, nks, no_urut, nama_krt, active').order('nks').order('no_urut').limit(10000),
+    fetchAll(() => supabase.from('ruta').select('id, nks, no_urut, nama_krt, active').order('nks').order('no_urut').order('id')),
     supabase.from('profiles').select('id, full_name, username, role, active').order('full_name'),
   ]);
   const err = n.error || r.error || p.error;
@@ -14,7 +15,7 @@ export async function loadSample() {
 }
 
 export async function loadDokumen(year, month, extra = (q) => q) {
-  const { data, error } = await extra(supabase.from('dokumen').select('*').eq('tahun', year).eq('bulan', month)).limit(10000);
+  const { data, error } = await fetchAll(() => extra(supabase.from('dokumen').select('*').eq('tahun', year).eq('bulan', month)).order('id'));
   if (error) throw error;
   return data || [];
 }
