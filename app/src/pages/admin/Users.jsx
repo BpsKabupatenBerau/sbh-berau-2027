@@ -37,6 +37,7 @@ export default function Users() {
   const [busy, setBusy] = useState(false);
   const [push, setPush] = useState(null);       // user_id -> { devices, platforms, last_seen }; null = unknown (SQL 029 not run / not admin)
   const [fPush, setFPush] = useState('all');    // all | on | off
+  const [pushErr, setPushErr] = useState('');   // why the notification column is unavailable
 
   async function load() {
     const [{ data, error }, { data: nks }, ps] = await Promise.all([
@@ -45,6 +46,8 @@ export default function Users() {
       supabase.rpc('push_status'),
     ]);
     setPush(ps.error ? null : Object.fromEntries((ps.data || []).map((x) => [x.user_id, x])));
+    setPushErr(ps.error ? (ps.error.message || String(ps.error)) : '');
+    if (ps.error) console.warn('push_status', ps.error);
     if (error) { toast(errMsg(error), 'err'); setRows([]); return; }
     const c = {};
     (nks || []).forEach((n) => { [n.pml_id, n.ppl_id].forEach((id) => { if (id) c[id] = (c[id] || 0) + 1; }); });
@@ -171,6 +174,11 @@ export default function Users() {
         <a className="linkish" href="./templates/template-pengguna.xlsx" download><Icon name="download" size={16} /> Template</a>
       </div>
 
+      {pushErr && (
+        <p className="hint" style={{ justifyContent: 'flex-start', margin: '0 0 10px' }}>
+          <Icon name="bell" size={16} /> Status notifikasi tidak bisa dimuat: <code style={{ marginLeft: 4 }}>{pushErr}</code>
+        </p>
+      )}
       {pushSum && (
         <p className="hint" style={{ justifyContent: 'flex-start', margin: '0 0 10px' }}>
           <Icon name="bell" size={16} /> <b>{pushSum.on} dari {pushSum.total}</b>&nbsp;PPL/PML/Korlap aktif sudah mengaktifkan notifikasi HP.
