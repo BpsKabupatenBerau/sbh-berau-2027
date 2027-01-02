@@ -662,3 +662,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand); cu
 .dup-meta { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; }
 .dup-side .btn { justify-self: start; padding: 6px 12px; min-height: 34px; font-size: 13.5px; }
 .dup-not { margin-top: 8px; display: inline-block; font-size: 13px; }
+
+/* Pengguna: notification summary chips */
+.push-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; }
+.push-sum .chip { cursor: pointer; border: 1.5px solid transparent; font-weight: 700; }
+.push-sum .chip.on { border-color: currentColor; }

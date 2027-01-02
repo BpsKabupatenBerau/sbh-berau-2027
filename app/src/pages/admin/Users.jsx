@@ -176,14 +176,21 @@ export default function Users() {
 
       {pushErr && (
         <p className="hint" style={{ justifyContent: 'flex-start', margin: '0 0 10px' }}>
-          <Icon name="bell" size={16} /> Status notifikasi tidak bisa dimuat: <code style={{ marginLeft: 4 }}>{pushErr}</code>
+          <Icon name="bell" size={16} />
+          {/push_subscriptions|push_status/.test(pushErr)
+            ? <span>&nbsp;Tabel notifikasi HP belum dibuat — jalankan <b>025_web_push.sql</b> lalu <b>029_push_status.sql</b> di Supabase.</span>
+            : <span>&nbsp;Status notifikasi tidak bisa dimuat: <code>{pushErr}</code></span>}
         </p>
       )}
       {pushSum && (
-        <p className="hint" style={{ justifyContent: 'flex-start', margin: '0 0 10px' }}>
-          <Icon name="bell" size={16} /> <b>{pushSum.on} dari {pushSum.total}</b>&nbsp;PPL/PML/Korlap aktif sudah mengaktifkan notifikasi HP.
-          {pushSum.on < pushSum.total && <button type="button" className="linkish" style={{ marginLeft: 8 }} onClick={() => { setFPush('off'); setRole('all'); }}>Lihat yang belum</button>}
-        </p>
+        <div className="push-sum">
+          <Icon name="bell" size={16} /> <span className="muted">Notifikasi HP PPL/PML/Korlap aktif:</span>
+          <button type="button" className={`chip chip-ok ${fPush === 'on' ? 'on' : ''}`} title="Tampilkan yang sudah aktif"
+                  onClick={() => setFPush(fPush === 'on' ? 'all' : 'on')}>{pushSum.on} aktif</button>
+          <button type="button" className={`chip chip-warn ${fPush === 'off' ? 'on' : ''}`} title="Tampilkan yang belum aktif"
+                  onClick={() => { setFPush(fPush === 'off' ? 'all' : 'off'); }}>{pushSum.total - pushSum.on} belum</button>
+          {fPush !== 'all' && <button type="button" className="linkish" onClick={() => setFPush('all')}>Tampilkan semua</button>}
+        </div>
       )}
       {!rows ? <Loading /> : !list.length ? <Empty icon="users" title="Belum ada pengguna" /> : (
         <Card className="table-card">
