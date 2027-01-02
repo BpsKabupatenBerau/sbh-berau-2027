@@ -35,12 +35,16 @@ export default function Users() {
   const [cred, setCred] = useState(null);       // credentials to show once
   const [imp, setImp] = useState(null);         // bulk import state
   const [busy, setBusy] = useState(false);
+  const [push, setPush] = useState(null);       // user_id -> { devices, platforms, last_seen }; null = unknown (SQL 029 not run / not admin)
+  const [fPush, setFPush] = useState('all');    // all | on | off
 
   async function load() {
-    const [{ data, error }, { data: nks }] = await Promise.all([
+    const [{ data, error }, { data: nks }, ps] = await Promise.all([
       supabase.from('profiles').select('*').order('role').order('full_name'),
       supabase.from('nks').select('pml_id, ppl_id'),
+      supabase.rpc('push_status'),
     ]);
+    setPush(ps.error ? null : Object.fromEntries((ps.data || []).map((x) => [x.user_id, x])));
     if (error) { toast(errMsg(error), 'err'); setRows([]); return; }
     const c = {};
     (nks || []).forEach((n) => { [n.pml_id, n.ppl_id].forEach((id) => { if (id) c[id] = (c[id] || 0) + 1; }); });
@@ -50,7 +54,19 @@ export default function Users() {
 
   const list = useMemo(() => (rows || [])
     .filter((r) => role === 'all' || r.role === role)
-    .filter((r) => !q || `${r.full_name} ${r.username} ${r.phone || ''}`.toLowerCase().includes(q.toLowerCase())), [rows, role, q]);
+    .filter((r) => fPush === 'all' || !push || (fPush === 'on' ? !!push[r.id] : !push[r.id]))
+    .filter((r) => !q || `${r.full_name} ${r.username} ${r.phone || ''}`.toLowerCase().includes(q.toLowerCase())), [rows, role, q, fPush, push]);
+  // Field staff who should receive notifications (PPL/PML/Korlap, active accounts).
+  const pushSum = useMemo(() => {
+    if (!push || !rows) return null;
+    const field = rows.filter((r) => r.active && ['ppl', 'pml', 'korlap'].includes(r.role));
+    return { on: field.filter((r) => push[r.id]).length, total: field.length };
+  }, [rows, push]);
+  const agoText = (t) => {
+    if (!t) return '';
+    const d = Math.floor((Date.now() - new Date(t).getTime()) / 86400000);
+    return d <= 0 ? 'hari ini' : d === 1 ? 'kemarin' : `${d} hari lalu`;
+  };
   const counts = useMemo(() => (rows || []).reduce((a, r) => ({ ...a, [r.role]: (a[r.role] || 0) + 1 }), {}), [rows]);
   const pg = usePaged(list);
 
@@ -144,15 +160,28 @@ export default function Users() {
             <button key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{l} <small>{k === 'all' ? rows?.length ?? '' : counts[k] || 0}</small></button>
           ))}
         </div>
+        {push && (
+          <select className="fsel" value={fPush} onChange={(e) => setFPush(e.target.value)} title="Filter status notifikasi HP">
+            <option value="all">Notifikasi: semua</option>
+            <option value="on">Notifikasi aktif</option>
+            <option value="off">Belum aktifkan notifikasi</option>
+          </select>
+        )}
         <div className="search"><Icon name="search" size={18} /><input placeholder="Cari nama, username, HP…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <a className="linkish" href="./templates/template-pengguna.xlsx" download><Icon name="download" size={16} /> Template</a>
       </div>
 
+      {pushSum && (
+        <p className="hint" style={{ justifyContent: 'flex-start', margin: '0 0 10px' }}>
+          <Icon name="bell" size={16} /> <b>{pushSum.on} dari {pushSum.total}</b>&nbsp;PPL/PML/Korlap aktif sudah mengaktifkan notifikasi HP.
+          {pushSum.on < pushSum.total && <button type="button" className="linkish" style={{ marginLeft: 8 }} onClick={() => { setFPush('off'); setRole('all'); }}>Lihat yang belum</button>}
+        </p>
+      )}
       {!rows ? <Loading /> : !list.length ? <Empty icon="users" title="Belum ada pengguna" /> : (
         <Card className="table-card">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>No. HP</th><th className="num">NKS</th><th>Status</th><th /></tr></thead>
+              <thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>No. HP</th><th className="num">NKS</th><th>Status</th>{push && <th>Notifikasi</th>}<th /></tr></thead>
               <tbody>
                 {pg.slice.map((p) => (
                   <tr key={p.id} className={p.active ? '' : 'dim'}>
@@ -162,6 +191,16 @@ export default function Users() {
                     <td>{p.phone || <span className="muted">—</span>}</td>
                     <td className="num">{nksCount[p.id] || (['ppl', 'pml'].includes(p.role) ? <span className="t-warn">0</span> : <span className="muted">—</span>)}</td>
                     <td>{p.active ? <span className="t-ok">Aktif</span> : <span className="muted">Nonaktif</span>}</td>
+                    {push && (
+                      <td>
+                        {push[p.id] ? (
+                          <span title={`Terakhir buka aplikasi dengan notifikasi aktif: ${new Date(push[p.id].last_seen).toLocaleString('id-ID')}`}>
+                            <span className="chip chip-ok">Aktif</span>
+                            <small className="block muted">{push[p.id].platforms}{push[p.id].devices > 1 ? ` · ${push[p.id].devices} perangkat` : ''} · {agoText(push[p.id].last_seen)}</small>
+                          </span>
+                        ) : ['ppl', 'pml', 'korlap'].includes(p.role) ? <span className="chip chip-warn">Belum</span> : <span className="muted">—</span>}
+                      </td>
+                    )}
                     <td className="row-actions">
                       <button className="icon-btn" title="Ubah" onClick={() => setForm({ ...p, phone: p.phone || '' })}><Icon name="edit" size={18} /></button>
                       <button className="icon-btn" title="Atur ulang kata sandi" onClick={() => setPwReset({ p, password: genPassword() })}><Icon name="key" size={18} /></button>

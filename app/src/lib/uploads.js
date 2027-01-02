@@ -4,6 +4,7 @@
 // Photos live in Supabase Storage for now; only putFile/removeFiles/signedUrl(s) change if that moves.
 import { get, set } from 'idb-keyval';
 import { supabase } from './supabase';
+import { clampToStart } from './period';
 
 const BUCKET = 'uploads';
 const QKEY = 'spkrt-queue-v2';   // v1 (weekly trial) queue is intentionally not read
@@ -79,6 +80,13 @@ export async function putRaw(path, blob, mime, upsert = true) {
 
 // ---------- one send attempt ----------
 async function sendJob(job) {
+  // photos queued offline before this fix may still carry a pre-pendataan period (e.g. Desember 2026)
+  if (job.args?.p_kind && job.args.p_year) {
+    const p = clampToStart(job.args.p_kind, { year: job.args.p_year, month: job.args.p_month, part: job.args.p_part });
+    if (p.year !== job.args.p_year || p.month !== job.args.p_month) {
+      job = { ...job, args: { ...job.args, p_year: p.year, p_month: p.month, p_part: job.args.p_kind === 'kunjungan' ? p.part : job.args.p_part } };
+    }
+  }
   await putFile(job.path, job.blob, job.mime);
   const { data, error } = await supabase.rpc(job.rpc || 'submit_upload', job.args);
   if (error) {
@@ -96,7 +104,10 @@ async function sendJob(job) {
  * meta: { ruta_id, nks, no_urut, year, month, part, lat, lng, acc, taken_at, label, extra }
  * Returns { upload } on success, { queued: true } when saved for later. Throws on server refusal.
  */
-export async function submitUpload({ uid, kind, blob, mime, meta = {} }) {
+export async function submitUpload({ uid, kind, blob, mime, meta: rawMeta = {} }) {
+  // never file pendataan/pengawasan photos before the first pendataan month (see period.js)
+  const fixed = clampToStart(kind, { year: rawMeta.year, month: rawMeta.month, part: rawMeta.part });
+  const meta = fixed === rawMeta || !rawMeta.year ? rawMeta : { ...rawMeta, year: fixed.year, month: fixed.month, part: fixed.part };
   const path = buildPath(uid, kind, meta, mime);
   const base = { id: rid(), uid, kind, path, blob, mime, label: meta.label || KIND_LABEL[kind], createdAt: Date.now(), key: jobKey(kind, meta) };
   const job = kind === 'pemutakhiran'

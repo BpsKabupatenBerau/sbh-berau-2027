@@ -11,13 +11,25 @@ export const BULAN_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
 export const lastDay = (y, m) => new Date(y, m, 0).getDate();
+
+// First month of PENDATAAN. Pemutakhiran TW IV 2026 feeds pendataan TW I 2027, so no
+// pendataan/pengawasan period exists before Januari 2027 — even on 1–5 Jan, when the
+// dasarian rule would otherwise point at "Desember Periode 3". Change here only.
+export const PENDATAAN_START = { year: 2027, month: 1 };
+const CLAMPED = new Set(['kunjungan', 'pengawasan']);
+/** Move a pendataan/pengawasan period that falls before PENDATAAN_START to the first period. */
+export function clampToStart(kind, p) {
+  if (!CLAMPED.has(kind) || !p?.year) return p;
+  if (p.year * 12 + p.month >= PENDATAAN_START.year * 12 + PENDATAAN_START.month) return p;
+  return { ...p, year: PENDATAAN_START.year, month: PENDATAAN_START.month, part: isMonthly(kind) ? 0 : 1 };
+}
 export const isMonthly = (kind) => PERIOD_RULE[kind] === 'bulan';
 
 export function currentPeriod(kind = 'kunjungan', d = new Date()) {
   const y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate();
-  if (isMonthly(kind)) return { year: y, month: m, part: 0 };
-  if (day <= 5) { const t = y * 12 + (m - 1) - 1; return { year: Math.floor(t / 12), month: (t % 12) + 1, part: 3 }; } // finishing prev month's P3
-  return { year: y, month: m, part: day <= 15 ? 1 : day <= 25 ? 2 : 3 };
+  if (isMonthly(kind)) return clampToStart(kind, { year: y, month: m, part: 0 });
+  if (day <= 5) { const t = y * 12 + (m - 1) - 1; return clampToStart(kind, { year: Math.floor(t / 12), month: (t % 12) + 1, part: 3 }); } // finishing prev month's P3
+  return clampToStart(kind, { year: y, month: m, part: day <= 15 ? 1 : day <= 25 ? 2 : 3 });
 }
 
 /** [first day, last day] of a period as local Date objects. Part 3 ends on the 5th of next month. */
@@ -68,7 +80,7 @@ export function inPeriod(date, p) {
 export function periodFromParams(sp, kind) {
   const now = currentPeriod(kind);
   if (!sp.get('y')) return now;
-  return { year: +sp.get('y'), month: +sp.get('m'), part: isMonthly(kind) ? 0 : +(sp.get('p') || 1) };
+  return clampToStart(kind, { year: +sp.get('y'), month: +sp.get('m'), part: isMonthly(kind) ? 0 : +(sp.get('p') || 1) });
 }
 export const periodQuery = (p) => `y=${p.year}&m=${p.month}${p.part ? `&p=${p.part}` : ''}`;
 
