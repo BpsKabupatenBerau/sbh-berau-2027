@@ -5,7 +5,7 @@ import { errMsg } from '../../lib/supabase';
 import { isoWeek, shiftWeek, weekRange, cmpWeek } from '../../lib/week';
 import { onQueueChange } from '../../lib/uploads';
 import { Page, Card, Chip, Loading, Empty, WeekPicker, Icon, useToast } from '../../components/ui';
-import { loadMyRuta, loadWeekUploads, loadQueuedKeys, statusOf } from './data';
+import { loadMyRuta, loadWeekUploads, loadQueuedKeys, statusOf, noLabel } from './data';
 
 export default function Kunjungan() {
   const { uid } = useAuth();
@@ -53,7 +53,7 @@ export default function Kunjungan() {
               return (
                 <button key={r.id} className="row" onClick={() => nav(`/kunjungan/${r.id}?y=${wk.year}&w=${wk.week}`)}>
                   <span className={`num num-${st}`}>{st === 'approved' ? '✓' : String(i + 1).padStart(2, '0')}</span>
-                  <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. sampel {r.no_urut}</small></span>
+                  <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>{noLabel(r)}</small></span>
                   <Chip status={st} />
                   <Icon name="right" className="row-arw" />
                 </button>

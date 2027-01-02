@@ -5,7 +5,7 @@ import { supabase, errMsg } from '../../lib/supabase';
 import { currentPeriod, monthStartPeriod, shiftPeriod, cmpPeriod, periodTitle, periodRangeLabel, periodFromParams, periodQuery, isMonthly, triwulanOf } from '../../lib/period';
 import { onQueueChange } from '../../lib/uploads';
 import { Page, Card, Chip, Button, Loading, Empty, PeriodPicker, Icon, GoButton, Modal, useToast } from '../../components/ui';
-import { loadMyRuta, loadAvailablePengganti, loadPeriodUploads, loadQueuedKeys, loadMonthApproval, statusOf } from '../ppl/data';
+import { loadMyRuta, loadAvailablePengganti, loadPeriodUploads, loadQueuedKeys, loadMonthApproval, statusOf, noLabel } from '../ppl/data';
 
 const REPLACE_REASONS = [
   ['2', '2 — Tidak ada ART/responden yang dapat memberikan jawaban hingga masa pencacahan berakhir'],
@@ -131,7 +131,7 @@ export default function RutaList({ kind }) {
                     <span className={`num num-${st}`}>{st === 'approved' ? '✓' : String(i + 1).padStart(2, '0')}</span>
                     <span className="row-tx">
                       <b>{r.nama_krt || '(tanpa nama)'}</b>
-                      <small>No. sampel {r.no_urut}{r.jenis_sampel === 'pengganti' ? ' · Pengganti' : ''}</small>
+                      <small>{noLabel(r)}{r.jenis_sampel === 'pengganti' ? ' · Pengganti' : ''}</small>
                     </span>
                     <Chip status={st} />
                     <Icon name="right" className="row-arw" />
@@ -157,7 +157,7 @@ export default function RutaList({ kind }) {
         {rep && (
           <div className="form">
             <p className="hint" style={{ margin: 0, justifyContent: 'flex-start' }}>
-              Sampel utama yang diganti: <b>{rep.ruta.nama_krt}</b> (NKS {rep.ruta.nks} · No. {rep.ruta.no_urut})
+              Sampel utama yang diganti: <b>{rep.ruta.nama_krt}</b> (NKS {rep.ruta.nks} · {noLabel(rep.ruta)})
             </p>
             {!rep.pool ? <Loading /> : !rep.pool.length ? (
               <Empty icon="users" title="Tidak ada sampel pengganti">Semua sampel pengganti di NKS ini sudah terpakai atau belum ditentukan oleh admin.</Empty>
@@ -167,7 +167,7 @@ export default function RutaList({ kind }) {
                   <select value={rep.penggantiId} onChange={(e) => setRep((x) => ({ ...x, penggantiId: e.target.value }))}>
                     <option value="">— pilih pengganti —</option>
                     {rep.pool.map((p) => (
-                      <option key={p.id} value={p.id}>No. {p.no_urut} — {p.nama_krt}{p.alamat ? ` (${p.alamat})` : ''}</option>
+                      <option key={p.id} value={p.id}>{noLabel(p)} — {p.nama_krt}{p.alamat ? ` (${p.alamat})` : ''}</option>
                     ))}
                   </select>
                 </label>

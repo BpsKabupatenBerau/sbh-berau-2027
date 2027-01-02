@@ -2,10 +2,14 @@ import { supabase } from '../../lib/supabase';
 import { queuedFor } from '../../lib/uploads';
 
 /** Active ruta the signed-in PPL/PML is assigned to (RLS limits rows), with NKS info. */
+/** What field staff see to find a household: No. bangunan (same as in the field), else No. sampel. */
+export const noLabel = (r) => (r?.no_urut_bangunan ? `No. bangunan ${r.no_urut_bangunan}` : `No. sampel ${r?.no_urut ?? ''}`);
+
 export async function loadMyRuta() {
   const [{ data: nks, error: e1 }, { data: ruta, error: e2 }] = await Promise.all([
     supabase.from('nks').select('nks, kecamatan, desa, sls, sub, ppl_id, pml_id').order('nks'),
-    supabase.from('ruta').select('id, nks, no_urut, nama_krt, alamat, latitude, longitude, jenis_sampel, replaces_id, replaced_by_id, replace_reason').eq('active', true).order('nks').order('no_urut'),
+    supabase.from('ruta').select('id, nks, no_urut, no_urut_bangunan, nama_krt, alamat, latitude, longitude, jenis_sampel, replaces_id, replaced_by_id, replace_reason')
+      .eq('active', true).order('nks').order('no_urut_bangunan', { nullsFirst: false }).order('no_urut'),
   ]);
   if (e1 || e2) throw e1 || e2;
   const info = Object.fromEntries((nks || []).map((n) => [n.nks, n]));
@@ -15,7 +19,7 @@ export async function loadMyRuta() {
 /** Unused pengganti samples for a given NKS (never already selected to replace another sample). */
 export async function loadAvailablePengganti(nks) {
   const { data, error } = await supabase.from('ruta')
-    .select('id, nks, no_urut, nama_krt, alamat, golongan, pendidikan_kk, jumlah_ak, replaces_id')
+    .select('id, nks, no_urut, no_urut_bangunan, nama_krt, alamat, golongan, pendidikan_kk, jumlah_ak, replaces_id')
     .eq('nks', nks)
     .eq('jenis_sampel', 'pengganti')
     .is('replaces_id', null)
@@ -28,7 +32,7 @@ export async function loadAvailablePengganti(nks) {
 export async function loadUpdating(year, tw) {
   const [{ data: nks, error: e1 }, { data: rows, error: e2 }] = await Promise.all([
     supabase.from('nks').select('nks, kecamatan, desa, sls, sub, ppl_id, pml_id').order('nks'),
-    supabase.from('updating').select('id, nks, no_urut, nama_krt, alamat, latitude, longitude')
+    supabase.from('updating').select('id, nks, no_urut, no_urut_bangunan, nama_krt, alamat, latitude, longitude')
       .eq('tahun', year).eq('triwulan', tw).eq('active', true).order('nks').order('no_urut'),
   ]);
   if (e1 || e2) throw e1 || e2;

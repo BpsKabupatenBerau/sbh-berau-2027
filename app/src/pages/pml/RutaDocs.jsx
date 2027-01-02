@@ -5,7 +5,7 @@ import { ymNow, monthLabel, triwulanOf, TRIWULAN, fmtDateTime } from '../../lib/
 import { submitUpload, onQueueChange } from '../../lib/uploads';
 import { Page, Card, Chip, Button, Icon, GoButton, Loading, Empty, Modal, useToast } from '../../components/ui';
 import DocScanner from '../../components/DocScanner';
-import { loadMyRuta } from '../ppl/data';
+import { loadMyRuta, noLabel } from '../ppl/data';
 
 const CFG = {
   bl: { title: 'BL', subtitle: 'Buku Lanjutan per ruta — bulanan', mode: 'bulan', hint: 'Unggah BL tiap ruta untuk bulan ini.' },
@@ -103,7 +103,7 @@ export default function RutaDocs({ kind }) {
                 <div key={r.id} className="row">
                   <button className="row-main" onClick={() => setSel(r)}>
                     <span className={`num num-${u?.status || 'none'}`}>{(u?.status === 'approved' || u?.status === 'di_kantor') ? '✓' : String(i + 1).padStart(2, '0')}</span>
-                    <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. sampel {r.no_urut}</small></span>
+                    <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>{noLabel(r)}</small></span>
                     <Chip status={u?.status || 'none'} />
                     <Icon name="right" className="row-arw" />
                   </button>
@@ -116,7 +116,7 @@ export default function RutaDocs({ kind }) {
       ))}
       <p className="hint center">{cfg.hint}</p>
 
-      <Modal open={!!sel} title={sel ? `${cfg.title} · Ruta ${sel.no_urut}` : ''} onClose={() => setSel(null)}>
+      <Modal open={!!sel} title={sel ? `${cfg.title} · ${noLabel(sel)}` : ''} onClose={() => setSel(null)}>
         {sel && (
           <div className="form">
             <div className="kv"><span>Nama KRT</span><b>{sel.nama_krt || '—'}</b></div>

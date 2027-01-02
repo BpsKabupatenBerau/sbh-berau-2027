@@ -76,7 +76,7 @@ function meters(a, b) {
 // distance thresholds (meters)
 const FAR_M = 150;         // names alike but farther than this → never "hampir pasti"
 const NEAR_M = 30;         // close enough to back up a name match
-const SPOT_M = 2;          // same point → flag even with different names
+const SPOT_M = 2;          // same point → flag only if the names are also somewhat alike (neighbours are often tagged from one spot)
 const normAlamat = (s) => String(s || '').toUpperCase().replace(/\bGANG\b/g, 'GG').replace(/\bJALAN\b/g, 'JL').replace(/[^A-Z0-9]+/g, ' ').trim();
 
 const rowNames = (r) => [
@@ -123,7 +123,7 @@ export function findDuplicates(rows, skip = new Set()) {
       const spTokens = sp.s ? Math.min(sp.x.split(' ').length, sp.y.split(' ').length) : 0;
       const spouseHit = !far && (sp.s === 1 ? (spTokens >= 2 || near || sameAlamat) : sp.s >= 0.96 && spTokens >= 2);
 
-      // location: (almost) the same point — flagged even when the names differ
+      // location: (almost) the same point — supports a looser name match, never flags a pair by itself
       const sameSpot = dist != null && dist <= SPOT_M;
 
       const bestTokens = best.s ? Math.min(best.x.n.split(' ').length, best.y.n.split(' ').length) : 0;
@@ -136,7 +136,7 @@ export function findDuplicates(rows, skip = new Set()) {
       else if (spouseHit && best.s >= 0.75 && (near || sameAlamat)) level = 'pasti';          // same spouse + similar KRT, same place
       else if (nameOk && (strongName || (best.s >= 0.92 && (near || sameAlamat))) && !(far && !pairHit)) level = 'cek';
       else if (strongName && far) level = 'cek';
-      else if (spouseHit || sameSpot) level = 'cek';
+      else if (spouseHit || (sameSpot && best.s >= 0.8)) level = 'cek';
       if (!level) continue;
 
       const reasons = [];
@@ -148,7 +148,7 @@ export function findDuplicates(rows, skip = new Set()) {
       else reasons.push('Koordinat tidak lengkap');
       if (sameAlamat) reasons.push('Alamat sama');
       if (A.no_urut_bangunan && A.no_urut_bangunan === B.no_urut_bangunan) reasons.push(`No bangunan sama (${A.no_urut_bangunan})`);
-      if (!nameOk && !spouseHit) reasons.push(`Nama berbeda — cek apakah satu rumah tangga`);
+      if (!nameOk && !spouseHit && best.s >= 0.8) reasons.push(`Nama mirip: “${best.x.n}” ≈ “${best.y.n}” (${Math.round(best.s * 100)}%)`);
       const score = best.s + (pairHit ? 0.5 : 0) + (spouseHit ? 0.3 : 0) + (sameSpot ? 0.2 : 0) + (near ? 0.2 : 0) + (sameAlamat ? 0.1 : 0) - (far ? 0.3 : 0);
       out.push({ a: A, b: B, level, score, dist, reasons });
     }

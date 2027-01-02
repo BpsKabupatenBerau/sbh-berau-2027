@@ -65,7 +65,7 @@ export default function Updating() {
             {g.list.map((r, i) => (
               <div key={r.id} className="row static">
                 <span className="num">{String(i + 1).padStart(2, '0')}</span>
-                <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. {r.no_urut}{r.alamat ? ` · ${r.alamat}` : ''}</small></span>
+                <span className="row-tx"><b>{r.nama_krt || '(tanpa nama)'}</b><small>No. {r.no_urut}{r.no_urut_bangunan ? ` · Bangunan ${r.no_urut_bangunan}` : ''}{r.alamat ? ` · ${r.alamat}` : ''}</small></span>
                 <GoButton lat={r.latitude} lng={r.longitude} />
               </div>
             ))}
